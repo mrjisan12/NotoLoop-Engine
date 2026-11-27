@@ -1,0 +1,86 @@
+{% extends "admin/base.html" %}
+{% from 'components/forms.html' import csrf, field, error_summary with context %}
+{% block content %}
+  <a class="back-link" href="{{ url_for('admin_roles') }}">← Back to roles</a>
+  <div class="page-heading">
+    <div>
+      <span class="eyebrow">ACCESS MANAGEMENT</span>
+      <h1>
+        {{ title }}
+        <span class="heading-dot">.</span>
+      </h1>
+      <p>Define a role, then choose the actions it can perform.</p>
+    </div>
+  </div>
+  <form method="post"
+        action="{{ url_for('admin_role_edit_submit', role_id=target.id) if target else url_for('admin_role_create_submit') }}">
+    {{ csrf() }}
+    <section class="panel form-panel">
+      {{ error_summary() }}
+      <div class="form-grid">
+        {{ field('display_name', 'Display name', required=true, maxlength=100, placeholder='e.g. Content reviewer') }}
+        <div class="field full-width">
+          <label for="description">Description</label>
+          <textarea id="description" name="description" rows="3" maxlength="255" placeholder="What does this role do?">
+{{ values.get('description') or '' }}
+</textarea>
+        </div>
+      </div>
+      <div class="checkbox-group">
+        <label class="checkbox-line">
+          <input type="checkbox"
+                 name="is_active"
+                 value="1"
+                 {% if values.get('is_active') %}checked{% endif %}>
+          <span>Role is active</span>
+        </label>
+        <label class="checkbox-line">
+          <input type="checkbox"
+                 name="is_default"
+                 value="1"
+                 {% if values.get('is_default') %}checked{% endif %}>
+          <span>Default student role<small>Available for the built-in student role only.</small>
+          </span>
+        </label>
+      </div>
+      <div class="section-title permission-heading">
+        <div>
+          <h2>Permissions</h2>
+          <p>{{ 'Choose the actions that belong to this role.' if is_super_admin(admin_user) else 'You can grant permissions available to your account. Ask a Super Administrator for additional access.' }}</p>
+        </div>
+        <button class="button button-secondary button-small"
+                type="button"
+                data-select-all="permission_ids">Select all</button>
+      </div>
+      <div class="permission-grid">
+        {% for group in permissions|groupby('module') %}
+          <fieldset class="permission-group">
+            <legend>{{ group.grouper }}</legend>
+            {% for permission in group.list %}
+              <label class="choice">
+                <input type="checkbox"
+                       name="permission_ids"
+                       value="{{ permission.id }}"
+                       {% if not can(admin_user, permission.name) and permission.id|string not in values.get('permission_ids', []) %}disabled{% endif %}
+                       {% if permission.id|string in values.get('permission_ids', []) %}checked{% endif %}>
+                <span>
+                  <strong>{{ permission.display_name }}</strong>
+                  <small>{{ permission.name }}</small>
+                </span>
+              </label>
+            {% endfor %}
+          </fieldset>
+        {% else %}
+          <p class="text-muted">Create permissions first, then assign them to this role.</p>
+        {% endfor %}
+      </div>
+      <p class="form-note">Active staff roles can enter this admin workspace. Each action requires its assigned permission.</p>
+      <div class="form-actions">
+        <a class="button button-secondary" href="{{ url_for('admin_roles') }}">Cancel</a>
+        <button class="button button-primary" type="submit">
+          {{ icon("check") }} Save role & permissions
+        </button>
+      </div>
+    </section>
+  </form>
+{% endblock %}

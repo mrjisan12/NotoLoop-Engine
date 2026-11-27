@@ -1,0 +1,69 @@
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
+from starlette.middleware.sessions import SessionMiddleware
+
+from app.admin.router import router as admin_router
+from app.api.v1.router import api_router as v1_router
+from app.core.config import settings
+from app.core.exceptions import register_exception_handlers
+from app.core.paths import APP_DIR, PROJECT_DIR
+from app.db.session import AsyncSessionLocal, engine
+from app.services.storage import LocalStorage
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    try:
+        yield
+    finally:
+        # Release pooled database connections when the application stops.
+        await engine.dispose()
+
+
+def create_application(session_factory=AsyncSessionLocal, file_storage=None) -> FastAPI:
+    app = FastAPI(
+        title=settings.PROJECT_NAME,
+        version=settings.VERSION,
+        openapi_url=f"{settings.API_V1_STR}/openapi.json",
+        lifespan=lifespan,
+    )
+
+    # All API v1 routes start with /api/v1.
+    app.include_router(v1_router, prefix=settings.API_V1_STR)
+    app.state.admin_session_factory = session_factory
+    storage_root = settings.STORAGE_ROOT
+    if not storage_root.is_absolute():
+        storage_root = PROJECT_DIR / storage_root
+    app.state.file_storage = (
+        file_storage if file_storage is not None else LocalStorage(storage_root)
+    )
+    if isinstance(app.state.file_storage, LocalStorage):
+        for folder in ("profile_photo", "logo"):
+            directory = app.state.file_storage.root / folder
+            directory.mkdir(parents=True, exist_ok=True)
+            app.mount(
+                f"/storage/{folder}",
+                StaticFiles(directory=str(directory)),
+                name=f"storage_{folder}",
+            )
+    app.add_middleware(
+        SessionMiddleware,
+        secret_key=settings.ADMIN_SESSION_SECRET.get_secret_value(),
+        session_cookie="notoloop_admin",
+        path="/admin",
+        same_site="strict",
+        https_only=settings.SESSION_COOKIE_SECURE,
+        max_age=settings.ADMIN_SESSION_MAX_AGE,
+    )
+    app.mount("/static", StaticFiles(directory=str(APP_DIR / "static")), name="static")
+    app.include_router(admin_router)
+
+    # Use the shared JSON format for errors too.
+    register_exception_handlers(app)
+
+    return app
+
+
+app = create_application()

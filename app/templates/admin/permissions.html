@@ -1,0 +1,102 @@
+{% extends "admin/base.html" %}
+{% from 'components/forms.html' import csrf with context %}
+{% block content %}
+  <div class="page-heading">
+    <div>
+      <span class="eyebrow">ACCESS MANAGEMENT</span>
+      <h1>
+        Permissions<span class="heading-dot">.</span>
+      </h1>
+      <p>Small, specific actions that give your roles their purpose.</p>
+    </div>
+    <div class="row-actions">
+      {% if can(admin_user, "permissions:refresh") %}
+        <form method="post" action="{{ url_for('admin_permissions_refresh') }}">
+          {{ csrf() }}
+          <button class="button button-secondary"
+                  type="submit">{{ icon("refresh") }} Refresh permissions</button>
+        </form>
+      {% endif %}
+      {% if can(admin_user, "permissions:create") %}
+        <a class="button button-primary"
+           href="{{ url_for('admin_permission_create') }}">{{ icon("plus") }} Create permission</a>
+      {% endif %}
+    </div>
+  </div>
+  <section class="panel">
+    <div class="table-toolbar">
+      <h2>
+        All permissions <span class="count-pill">{{ count }}</span>
+      </h2>
+      <form class="search-form" method="get">
+        {{ icon("search") }}
+        <input type="search"
+               name="q"
+               value="{{ q }}"
+               placeholder="Search permissions or modules"
+               aria-label="Search permissions"
+               maxlength="100">
+        <button class="button button-secondary button-small">Search</button>
+      </form>
+    </div>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>Permission</th>
+            <th>Key</th>
+            <th>Module</th>
+            <th class="align-right">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for permission in permissions %}
+            <tr>
+              <td>
+                <strong>{{ permission.display_name }}</strong>
+              </td>
+              <td>
+                <code>
+                  {{ permission.name }}
+                </code>
+              </td>
+              <td>
+                <span class="badge badge-neutral">{{ permission.module }}</span>
+              </td>
+              <td>
+                <div class="row-actions">
+                  {% if can(admin_user, "permissions:update") %}
+                    <a class="button button-secondary button-small"
+                       href="{{ url_for('admin_permission_edit', permission_id=permission.id) }}">Edit</a>
+                  {% endif %}
+                  {% if can(admin_user, "permissions:delete") %}
+                    <form method="post"
+                          action="{{ url_for('admin_permission_delete', permission_id=permission.id) }}"
+                          data-confirm="Delete this permission? It will be removed from all roles.">
+                      {{ csrf() }}
+                      <button class="icon-button text-danger"
+                              aria-label="Delete {{ permission.name }}">
+                        {{ icon("trash") }}
+                      </button>
+                    </form>
+                  {% endif %}
+                </div>
+              </td>
+            </tr>
+          {% else %}
+            <tr>
+              <td colspan="4">
+                <div class="empty-state">
+                  {{ icon("key") }}
+                  <h3>No permissions found</h3>
+                  <p>Create a permission or try another search.</p>
+                </div>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% include "components/pagination.html" %}
+  </section>
+{% endblock %}

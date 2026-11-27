@@ -1,0 +1,77 @@
+{% extends "admin/base.html" %}
+{% block content %}
+  <div class="page-heading">
+    <div>
+      <span class="eyebrow">COMMUNITY INSIGHTS</span>
+      <h1>
+        Analytics<span class="heading-dot">.</span>
+      </h1>
+      <p>A closer look at your people and how your community is growing.</p>
+    </div>
+    <span class="badge badge-green">Live workspace data</span>
+  </div>
+  <div class="dashboard-grid">
+    <section class="panel chart-panel">
+      <div class="panel-heading">
+        <div>
+          <h2>New accounts</h2>
+          <p>Daily signups · Last 7 days · UTC</p>
+        </div>
+      </div>
+      <div class="bar-chart">
+        {% for day in days %}
+          <div class="chart-column">
+            <strong>{{ day.count }}</strong>
+            <div class="chart-track">
+              <div class="chart-fill"
+                   style="height: {{ (day.count / day_max * 100)|round|int }}%"></div>
+            </div>
+            <small>{{ day.label }}</small>
+          </div>
+        {% endfor %}
+      </div>
+    </section>
+    <section class="panel chart-panel">
+      <div class="panel-heading">
+        <div>
+          <h2>Role distribution</h2>
+          <p>Role memberships across all accounts.</p>
+        </div>
+      </div>
+      <div class="horizontal-chart">
+        {% for name, count in role_counts %}
+          <div>
+            <div class="chart-label">
+              <span>{{ name }}</span>
+              <strong>{{ count }}</strong>
+            </div>
+            <div class="horizontal-track">
+              <div style="width: {{ (count / role_max * 100)|round|int }}%"></div>
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+    </section>
+  </div>
+  <section class="panel status-panel">
+    <div class="panel-heading">
+      <div>
+        <h2>Account status</h2>
+        <p>Current account states across your workspace.</p>
+      </div>
+    </div>
+    <div class="status-grid">
+      {% for status, count in statuses %}
+        <div>
+          <span class="badge {{ 'badge-green' if status == 'active' else 'badge-amber' }}">
+            {{ status|title }}
+          </span>
+          <strong>{{ count }}</strong>
+          <small>account{% if count != 1 %}s{% endif %}</small>
+        </div>
+      {% else %}
+        <p class="text-muted">No account activity yet.</p>
+      {% endfor %}
+    </div>
+  </section>
+{% endblock %}

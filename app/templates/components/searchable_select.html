@@ -1,0 +1,41 @@
+{% macro searchable_select(choice) -%}
+  <div class="field searchable-select"
+       data-searchable-select
+       data-url="{{ url_for('admin_' ~ choice.resource ~ '_options') }}">
+    <label for="{{ choice.field }}_search">{{ choice.label }}</label>
+    <input type="hidden"
+           name="{{ choice.field }}"
+           value="{{ values.get(choice.field) or '' }}"
+           data-selected-id>
+    <div class="select-input-wrap">
+      <input type="search"
+             id="{{ choice.field }}_search"
+             value="{{ choice.selected_label }}"
+             placeholder="Search {{ choice.label|lower }}…"
+             maxlength="100"
+             autocomplete="off"
+             role="combobox"
+             aria-autocomplete="list"
+             aria-expanded="false"
+             aria-controls="{{ choice.field }}_options"
+             data-option-search>
+      <button type="button"
+              class="select-clear"
+              aria-label="Clear {{ choice.label|lower }}"
+              data-clear-selection>×</button>
+    </div>
+    <div class="select-menu" hidden>
+      <ul id="{{ choice.field }}_options"
+          role="listbox"
+          aria-label="{{ choice.label }} options"
+          data-options>
+      </ul>
+      <p class="select-status" role="status" aria-live="polite"></p>
+      <button type="button"
+              class="button button-secondary button-small select-more"
+              hidden>Load more</button>
+    </div>
+    {% if choice.inactive %}<small>The saved selection is inactive. Choose an active option to replace it, or clear it.</small>{% endif %}
+    {% if errors.get(choice.field) %}<small class="field-error">{{ errors[choice.field] }}</small>{% endif %}
+  </div>
+{%- endmacro %}

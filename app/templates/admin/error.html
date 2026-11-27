@@ -1,0 +1,13 @@
+{% extends "admin/base.html" %}
+{% block content %}
+  <section class="panel error-panel">
+    <span class="stat-icon">{{ icon("lock") }}</span>
+    <span class="eyebrow">{{ status_code }}</span>
+    <h1>{{ 'Access restricted' if status_code == 403 else 'We could not complete that request' }}</h1>
+    <p>{{ message }}</p>
+    <a class="button button-primary"
+       href="{{ url_for('admin_dashboard') if admin_user else url_for('admin_login') }}">
+      {{ 'Back to overview' if admin_user else 'Go to sign in' }}
+    </a>
+  </section>
+{% endblock %}

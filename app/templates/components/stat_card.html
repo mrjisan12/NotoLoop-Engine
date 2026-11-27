@@ -1,0 +1,11 @@
+{% from 'components/icons.html' import icon with context %}
+{% macro stat_card(card) -%}
+  <article class="stat-card">
+    <div class="stat-heading">
+      <span>{{ card.label }}</span>
+      <span class="stat-icon">{{ icon(card.icon) }}</span>
+    </div>
+    <strong class="stat-value">{{ card.value }}</strong>
+    <p>{{ card.detail }}</p>
+  </article>
+{%- endmacro %}

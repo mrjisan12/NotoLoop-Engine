@@ -1,0 +1,13 @@
+<div class="pagination">
+  <span>{{ count }} record{% if count != 1 %}s{% endif %} · Page {{ page }} of {{ pages }}</span>
+  <div>
+    {% if page > 1 %}
+      <a class="button button-secondary button-small"
+         href="{{ request.url.include_query_params(page=page-1) }}">Previous</a>
+    {% endif %}
+    {% if page < pages %}
+      <a class="button button-secondary button-small"
+         href="{{ request.url.include_query_params(page=page+1) }}">Next</a>
+    {% endif %}
+  </div>
+</div>

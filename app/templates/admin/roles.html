@@ -1,0 +1,102 @@
+{% extends "admin/base.html" %}
+{% from 'components/forms.html' import csrf with context %}
+{% block content %}
+  <div class="page-heading">
+    <div>
+      <span class="eyebrow">ACCESS MANAGEMENT</span>
+      <h1>
+        Roles<span class="heading-dot">.</span>
+      </h1>
+      <p>Group permissions into clear responsibilities for your team.</p>
+    </div>
+    {% if can(admin_user, "roles:create") %}
+      <a class="button button-primary"
+         href="{{ url_for('admin_role_create') }}">{{ icon("plus") }} Create role</a>
+    {% endif %}
+  </div>
+  <section class="panel">
+    <div class="table-toolbar">
+      <h2>
+        All roles <span class="count-pill">{{ count }}</span>
+      </h2>
+      <form class="search-form" method="get">
+        {{ icon("search") }}
+        <input type="search"
+               name="q"
+               value="{{ q }}"
+               placeholder="Search roles"
+               aria-label="Search roles"
+               maxlength="100">
+        <button class="button button-secondary button-small">Search</button>
+      </form>
+    </div>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>Role</th>
+            <th>Permissions</th>
+            <th>Status</th>
+            <th class="align-right">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for role in roles %}
+            <tr>
+              <td>
+                <div class="person">
+                  <span class="role-symbol">{{ icon("shield") }}</span>
+                  <div>
+                    <strong>{{ role.display_name }}</strong>
+                    <small>{{ role.name }}{% if role.is_default %} · Default{% endif %}</small>
+                  </div>
+                </div>
+                {% if role.description %}
+                  <p class="cell-description">{{ role.description }}</p>
+                {% endif %}
+              </td>
+              <td>
+                <span class="count-pill">{{ role.permissions|length }}</span> <span class="text-muted">assigned</span>
+              </td>
+              <td>
+                <span class="badge {{ 'badge-green' if role.is_active else 'badge-amber' }}">
+                  {{ 'Active' if role.is_active else 'Inactive' }}
+                </span>
+              </td>
+              <td>
+                <div class="row-actions">
+                  {% if can(admin_user, "roles:update", role) %}
+                    <a class="button button-secondary button-small"
+                       href="{{ url_for('admin_role_edit', role_id=role.id) }}">Edit & assign permissions</a>
+                  {% endif %}
+                  {% if can(admin_user, "roles:delete", role) and role.name not in system_roles %}
+                    <form method="post"
+                          action="{{ url_for('admin_role_delete', role_id=role.id) }}"
+                          data-confirm="Delete this role? Its user assignments will also be removed.">
+                      {{ csrf() }}
+                      <button class="icon-button text-danger"
+                              aria-label="Delete {{ role.display_name }}">
+                        {{ icon("trash") }}
+                      </button>
+                    </form>
+                  {% endif %}
+                </div>
+              </td>
+            </tr>
+          {% else %}
+            <tr>
+              <td colspan="4">
+                <div class="empty-state">
+                  {{ icon("shield") }}
+                  <h3>No roles found</h3>
+                  <p>Try another search or create a role.</p>
+                </div>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% include "components/pagination.html" %}
+  </section>
+{% endblock %}

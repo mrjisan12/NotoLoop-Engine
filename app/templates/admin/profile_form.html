@@ -1,0 +1,62 @@
+{% extends "admin/base.html" %}
+{% from 'components/forms.html' import csrf, field, error_summary with context %}
+{% from 'components/searchable_select.html' import searchable_select with context %}
+{% block content %}
+  <a class="back-link" href="{{ url_for('admin_users') }}">← Back to users</a>
+  <div class="page-heading">
+    <div>
+      <span class="eyebrow">STUDENT DETAILS</span>
+      <h1>
+        {{ target.full_name }}
+        <span class="heading-dot">.</span>
+      </h1>
+      <p>Update this student's academic profile.</p>
+    </div>
+  </div>
+  <form method="post"
+        enctype="multipart/form-data"
+        action="{{ url_for('admin_user_profile_submit', user_id=target.id) }}"
+        class="panel form-panel">
+    {{ csrf() }}
+    {{ error_summary() }}
+    <div class="form-grid">
+      {{ searchable_select(choices[0]) }}
+      {{ field('academic_year', 'Academic year', maxlength=50) }}
+      {{ searchable_select(choices[1]) }}
+      {{ searchable_select(choices[2]) }}
+      <div class="field full-width">
+        <label for="profile_photo">Profile Photo</label>
+        <div class="profile-photo-field">
+          <div class="profile-photo-preview">
+            <img data-photo-preview
+                 {% if profile_photo_url %}src="{{ profile_photo_url }}"{% else %}hidden{% endif %}
+                 alt="Profile photo preview"
+                 width="88"
+                 height="88">
+            <span data-photo-placeholder
+                  {% if profile_photo_url %}hidden{% endif %}>{{ icon("users") }}</span>
+          </div>
+          <div class="profile-photo-control">
+            <input id="profile_photo"
+                   type="file"
+                   name="profile_photo"
+                   accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                   data-photo-upload
+                   aria-describedby="profile_photo_help">
+            <small id="profile_photo_help">JPG, PNG or WebP, up to {{ photo_max_mb }} MB. Leave empty to keep the current photo.</small>
+          </div>
+        </div>
+      </div>
+      <div class="field full-width">
+        <label for="bio">Bio</label>
+        <textarea name="bio" id="bio" rows="5" maxlength="10000">
+{{ values.get('bio') or '' }}
+</textarea>
+      </div>
+    </div>
+    <div class="form-actions">
+      <a class="button button-secondary" href="{{ url_for('admin_users') }}">Cancel</a>
+      <button class="button button-primary">Save profile</button>
+    </div>
+  </form>
+{% endblock %}

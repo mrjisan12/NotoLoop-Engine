@@ -1,0 +1,22 @@
+{% extends "admin/base.html" %}
+{% block content %}
+  <div class="page-heading">
+    <div>
+      <span class="eyebrow">LEARNING TOGETHER</span>
+      <h1>
+        Notes<span class="heading-dot">.</span>
+      </h1>
+      <p>A space for your community's knowledge.</p>
+    </div>
+    <span class="badge badge-neutral">Coming soon</span>
+  </div>
+  <section class="panel">
+    <div class="empty-state large-empty">
+      {{ icon("note") }}
+      <h2>Your notes workspace is on its way.</h2>
+      <p>Notes management will be available here when the feature is added.</p>
+      <a href="{{ url_for('admin_dashboard') }}"
+         class="button button-secondary">Back to overview</a>
+    </div>
+  </section>
+{% endblock %}

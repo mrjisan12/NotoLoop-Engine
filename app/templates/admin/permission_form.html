@@ -1,0 +1,49 @@
+{% extends "admin/base.html" %}
+{% from 'components/forms.html' import csrf, field, error_summary with context %}
+{% block content %}
+  <a class="back-link" href="{{ url_for('admin_permissions') }}">← Back to permissions</a>
+  <div class="page-heading">
+    <div>
+      <span class="eyebrow">ACCESS MANAGEMENT</span>
+      <h1>
+        {{ title }}
+        <span class="heading-dot">.</span>
+      </h1>
+      <p>Describe one action your team can perform.</p>
+    </div>
+  </div>
+  <form method="post"
+        class="form-layout"
+        action="{{ url_for('admin_permission_edit_submit', permission_id=target.id) if target else url_for('admin_permission_create_submit') }}">
+    {{ csrf() }}
+    <section class="panel form-panel">
+      {{ error_summary() }}
+      {{ field('display_name', 'Display name', required=true, maxlength=150, placeholder='e.g. Read notes') }}
+      {{ field('name', 'Permission key', required=true, maxlength=100, placeholder='e.g. notes:read', readonly=target and not is_super_admin(admin_user), help='Permission keys can be renamed by a Super Administrator.' if target and not is_super_admin(admin_user) else 'Use module:action with lowercase letters, numbers, and underscores.') }}
+      {{ field('module', 'Module', required=true, maxlength=50, placeholder='e.g. Note Management') }}
+      <div class="form-actions">
+        <a class="button button-secondary"
+           href="{{ url_for('admin_permissions') }}">Cancel</a>
+        <button class="button button-primary"
+                type="submit">{{ icon("check") }} Save permission</button>
+      </div>
+    </section>
+    <aside class="panel form-panel form-aside">
+      <span class="stat-icon">{{ icon("key") }}</span>
+      <h2>
+        One permission.
+        <br>
+        A clear responsibility.
+      </h2>
+      <p class="text-muted">After saving, open a role and select this permission to grant access to that action.</p>
+      <div class="example-key">
+        <code>users:read</code>
+        <span>View users</span>
+      </div>
+      <div class="example-key">
+        <code>users:update</code>
+        <span>Edit user accounts</span>
+      </div>
+    </aside>
+  </form>
+{% endblock %}

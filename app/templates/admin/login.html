@@ -1,0 +1,69 @@
+{% extends "admin/base.html" %}
+{% from 'components/forms.html' import csrf, field with context %}
+{% block content %}
+  <div class="login-layout">
+    <section class="login-story">
+      <a class="brand" href="{{ url_for('admin_login') }}">
+        <span class="brand-mark">n</span>
+        <span>NotoLoop<span class="brand-caption">ADMIN WORKSPACE</span>
+        </span>
+      </a>
+      <div class="login-story-copy">
+        <span class="eyebrow">A LITTLE MORE ORGANIZED.</span>
+        <h1>
+          Good learning starts
+          <br>
+          with a great team.
+        </h1>
+        <p>
+          Your people, permissions, and workspace.
+          <br>
+          Thoughtfully connected, simply managed.
+        </p>
+        <div class="login-illustration" aria-hidden="true">
+          <div class="illustration-orbit"></div>
+          <div class="illustration-card">
+            <span class="stat-icon">{{ icon("shield") }}</span>
+            <strong>Everyone in the right place.</strong>
+            <div class="illustration-row">
+              <span class="avatar">A</span>
+              <span>
+                <b>Super Administrator</b>
+                <small>Workspace access</small>
+              </span>
+              <span class="badge badge-green">Active</span>
+            </div>
+            <div class="illustration-row">
+              <span class="avatar avatar-purple">M</span>
+              <span>
+                <b>Moderator</b>
+                <small>Team permissions</small>
+              </span>
+              {{ icon("check") }}
+            </div>
+          </div>
+        </div>
+      </div>
+      <small class="login-story-footer">NotoLoop · A space to grow together.</small>
+    </section>
+    <section class="login-form-panel">
+      <div class="login-form">
+        <span class="eyebrow text-green">WELCOME BACK</span>
+        <h2>Sign in to your workspace</h2>
+        <p class="text-muted">Use your admin username or email to continue.</p>
+        {% if error %}
+          <div class="alert alert-error" role="alert">{{ error }}</div>
+        {% endif %}
+        <form method="post" action="{{ url_for('admin_login_submit') }}">
+          {{ csrf() }}
+          {{ field('username', 'Username or email', required=true, placeholder='Enter your username or email', maxlength=255, autocomplete='username') }}
+          {{ field('password', 'Password', type='password', required=true, placeholder='Enter your password', autocomplete='current-password') }}
+          <button class="button button-primary login-submit" type="submit">
+            Sign in {{ icon("arrow") }}
+          </button>
+        </form>
+        <div class="login-footnote">{{ icon("lock") }} Access is reserved for your admin team.</div>
+      </div>
+    </section>
+  </div>
+{% endblock %}

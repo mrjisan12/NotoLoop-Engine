@@ -1,0 +1,112 @@
+{% extends "admin/base.html" %}
+{% from 'components/forms.html' import csrf with context %}
+{% block content %}
+  <div class="page-heading">
+    <div>
+      <span class="eyebrow">PEOPLE & ACCESS</span>
+      <h1>
+        Users<span class="heading-dot">.</span>
+      </h1>
+      <p>A home for everyone in your NotoLoop community.</p>
+    </div>
+    {% if can(admin_user, "users:create") %}
+      <a class="button button-primary"
+         href="{{ url_for('admin_user_create') }}">{{ icon("plus") }} Create user</a>
+    {% endif %}
+  </div>
+  <section class="panel">
+    <div class="table-toolbar">
+      <h2>
+        All users <span class="count-pill">{{ count }}</span>
+      </h2>
+      <form class="search-form" method="get">
+        {{ icon("search") }}
+        <input type="search"
+               name="q"
+               value="{{ q }}"
+               placeholder="Search name, username, or email"
+               aria-label="Search users"
+               maxlength="100">
+        <button class="button button-secondary button-small">Search</button>
+      </form>
+    </div>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>Member</th>
+            <th>Roles</th>
+            <th>Status</th>
+            <th>Joined</th>
+            <th class="align-right">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for user in users %}
+            <tr>
+              <td>
+                <div class="person">
+                  <span class="avatar">{{ user.full_name[:1]|upper }}</span>
+                  <div>
+                    <strong>{{ user.full_name }}</strong>
+                    <small>{{ user.email }}</small>
+                    <small class="username">@{{ user.username }}</small>
+                  </div>
+                </div>
+              </td>
+              <td>
+                <div class="badge-list">
+                  {% for role in user.roles %}
+                    <span class="badge badge-neutral">
+                      {{ role.display_name }}{% if not role.is_active %} · inactive{% endif %}
+                    </span>
+                  {% endfor %}
+                </div>
+              </td>
+              <td>
+                <span class="badge {% if user.is_active and user.status.value == 'active' %}badge-green{% else %}badge-amber{% endif %}">
+                  {{ user.status.value if user.is_active else 'inactive' }}
+                </span>
+              </td>
+              <td class="text-muted nowrap">{{ user.created_at.strftime("%d %b %Y") }}</td>
+              <td>
+                <div class="row-actions">
+                  {% if can(admin_user, "profiles:update", user) and (user.profile or is_super_admin(admin_user)) %}
+                    <a class="button button-ghost button-small"
+                       href="{{ url_for('admin_user_profile', user_id=user.id) }}">Profile</a>
+                  {% endif %}
+                  {% if can(admin_user, "users:update", user) %}
+                    <a class="button button-secondary button-small"
+                       href="{{ url_for('admin_user_edit', user_id=user.id) }}">Edit</a>
+                  {% endif %}
+                  {% if can(admin_user, "users:delete", user) %}
+                    <form method="post"
+                          action="{{ url_for('admin_user_delete', user_id=user.id) }}"
+                          data-confirm="Delete this user and their profile? This cannot be undone.">
+                      {{ csrf() }}
+                      <button class="icon-button text-danger"
+                              aria-label="Delete {{ user.username }}">{{ icon("trash") }}</button>
+                    </form>
+                  {% endif %}
+                </div>
+              </td>
+            </tr>
+          {% else %}
+            <tr>
+              <td colspan="5">
+                <div class="empty-state">
+                  {{ icon("users") }}
+                  <h3>No users found</h3>
+                  <p>
+                    {% if q %}Try a different name or email.{% else %}Create a user to get your team started.{% endif %}
+                  </p>
+                </div>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% include "components/pagination.html" %}
+  </section>
+{% endblock %}

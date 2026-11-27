@@ -1,0 +1,57 @@
+{% extends "admin/base.html" %}
+{% from 'components/forms.html' import csrf, field, error_summary with context %}
+{% block content %}
+  <a class="back-link"
+     href="{{ url_for('admin_' ~ resource.key) }}">← Back to {{ resource.title|lower }}</a>
+  <div class="page-heading">
+    <div>
+      <span class="eyebrow">SETUP</span>
+      <h1>{{ title|capitalize }}<span class="heading-dot">.</span></h1>
+      <p>Active records are available in profile dropdowns.</p>
+    </div>
+  </div>
+  <form method="post"
+        enctype="multipart/form-data"
+        class="panel form-panel"
+        action="{{ url_for('admin_' ~ resource.key ~ '_edit_submit', record_id=target.id) if target else url_for('admin_' ~ resource.key ~ '_create_submit') }}">
+    {{ csrf() }}
+    {{ error_summary() }}
+    <div class="form-grid">
+      {{ field('name', 'Name', required=true, maxlength=200 if resource.key == 'universities' else 150) }}
+      {% if resource.key == "universities" %}{{ field('acronym', 'Acronym', maxlength=30, placeholder='e.g. DU') }}{% endif %}
+      {% if resource.key == "universities" %}
+        <div class="field full-width">
+          <label for="logo">Logo</label>
+          <div class="profile-photo-field">
+            <div class="profile-photo-preview">
+              <img data-photo-preview
+                   {% if logo_url %}src="{{ logo_url }}"{% else %}hidden{% endif %}
+                   alt="University logo preview"
+                   width="88"
+                   height="88">
+              <span data-photo-placeholder
+                    {% if logo_url %}hidden{% endif %}>{{ icon("grid") }}</span>
+            </div>
+            <div class="profile-photo-control">
+              <input id="logo"
+                     type="file"
+                     name="logo"
+                     accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                     data-photo-upload
+                     aria-describedby="logo_help">
+              <small id="logo_help">JPG, PNG or WebP, up to {{ logo_max_mb }} MB. Leave empty to keep the current logo.</small>
+            </div>
+          </div>
+        </div>
+      {% endif %}
+    </div>
+    <label class="checkbox-line"><input type="checkbox"
+       name="is_active"
+       value="1"
+       {% if values.get('is_active') %}checked{% endif %}><span>Active<small>Inactive records are hidden from dropdown search results.</small></span></label>
+    <div class="form-actions">
+      <a class="button button-secondary"
+         href="{{ url_for('admin_' ~ resource.key) }}">Cancel</a><button class="button button-primary" type="submit">{{ icon("check") }} Save {{ resource.singular }}</button>
+    </div>
+  </form>
+{% endblock %}

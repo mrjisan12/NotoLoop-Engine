@@ -1,0 +1,94 @@
+{% extends "admin/base.html" %}
+{% from 'components/forms.html' import csrf, field, error_summary with context %}
+{% block content %}
+  <a class="back-link" href="{{ url_for('admin_users') }}">← Back to users</a>
+  <div class="page-heading">
+    <div>
+      <span class="eyebrow">PEOPLE & ACCESS</span>
+      <h1>
+        {{ title }}
+        <span class="heading-dot">.</span>
+      </h1>
+      <p>
+        {{ 'Update account details and access.' if target else 'Bring a new person into your workspace.' }}
+      </p>
+    </div>
+  </div>
+  <form method="post"
+        class="form-layout"
+        action="{{ url_for('admin_user_edit_submit', user_id=target.id) if target else url_for('admin_user_create_submit') }}">
+    {{ csrf() }}
+    <section class="panel form-panel">
+      {{ error_summary() }}
+      <div class="section-title">
+        <h2>Account details</h2>
+        <p>The essentials for this person's account.</p>
+      </div>
+      <div class="form-grid">
+        {{ field('full_name', 'Full name', required=true, maxlength=150) }}
+        {{ field('username', 'Username', required=true, maxlength=30, help='3–30 letters, numbers, or underscores.') }}
+        {{ field('email', 'Email address', type='email', required=true, maxlength=255) }}
+        {{ field('phone_no', 'Phone number', type='tel', maxlength=20) }}
+        {{ field('password', 'New password' if target else 'Password', type='password', required=not target, help='Leave blank to keep the current password.' if target else 'At least 8 characters; at most 72 UTF-8 bytes.', autocomplete='new-password') }}
+        <div class="field">
+          <label for="status">Account status</label>
+          <select id="status" name="status">
+            {% for status in statuses %}
+              <option value="{{ status.value }}"
+                      {% if values.get('status', 'active') == status.value %}selected{% endif %}>
+                {{ status.value|title }}
+              </option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+      <label class="checkbox-line">
+        <input type="checkbox"
+               name="is_active"
+               value="1"
+               {% if values.get('is_active') %}checked{% endif %}>
+        <span>Account is enabled<small>Disabled accounts cannot sign in.</small>
+        </span>
+      </label>
+      <div class="form-actions">
+        <a class="button button-secondary" href="{{ url_for('admin_users') }}">Cancel</a>
+        <button class="button button-primary" type="submit">
+          {{ icon("check") }} {{ 'Save changes' if target else 'Create user' }}
+        </button>
+      </div>
+    </section>
+    <aside class="panel form-panel form-aside">
+      <div class="section-title">
+        <span class="stat-icon">{{ icon("shield") }}</span>
+        <h2>Assign roles</h2>
+        <p>Choose the access this person needs. At least one role is required.</p>
+      </div>
+      {% if is_super_admin(admin_user) %}
+        <div class="choice-list">
+          {% for role in roles %}
+            <label class="choice">
+              <input type="checkbox"
+                     name="role_ids"
+                     value="{{ role.id }}"
+                     {% if role.id|string in values.get('role_ids', []) %}checked{% endif %}>
+              <span>
+                <strong>{{ role.display_name }}</strong>
+                <small>{{ role.name }}{% if not role.is_active %} · inactive{% endif %}</small>
+              </span>
+            </label>
+          {% endfor %}
+        </div>
+      {% else %}
+        <p class="text-muted">Role assignments are managed by a Super Administrator.</p>
+        {% for role in (target.roles if target else roles|selectattr('name', 'equalto', 'student')|list) %}
+          <span class="badge badge-neutral">{{ role.display_name }}</span>
+          <input type="hidden" name="role_ids" value="{{ role.id }}">
+        {% endfor %}
+      {% endif %}
+      {% if errors.get("role_ids") %}
+        <p class="field-error">{{ errors.role_ids }}</p>
+      {% endif %}
+      <p class="form-note">An active staff role grants workspace access. Student-only accounts use the student API.</p>
+    </aside>
+  </form>
+{% endblock %}
