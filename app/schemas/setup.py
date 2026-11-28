@@ -8,6 +8,21 @@ class SetupInput(BaseModel):
     is_active: bool = True
 
 
+class ReferralCodeInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    code: str = Field(min_length=2, max_length=40, pattern=r"^[A-Za-z0-9_-]+$")
+    description: str | None = Field(default=None, max_length=255)
+    bonus_amount: int = Field(default=0, ge=0, le=100000)
+    max_uses: int | None = Field(default=None, ge=1)
+    is_active: bool = True
+
+    @field_validator("code", mode="after")
+    @classmethod
+    def uppercase_code(cls, value: str) -> str:
+        return value.upper()
+
+
 class StudyLevelInput(SetupInput):
     code: str = Field(min_length=1, max_length=30, pattern=r"^[a-z][a-z0-9_]*$")
     subtitle: str | None = Field(default=None, max_length=200)

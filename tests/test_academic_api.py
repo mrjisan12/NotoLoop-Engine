@@ -113,7 +113,7 @@ async def test_suggest_custom_institution_during_signup_and_admin_portal_approva
         await auth_app.client.get(f"/api/v1/institutions/{suggested['id']}", headers=API_HEADERS)
     ).status_code == 404
 
-    # 5. Student signs up with the pending custom institution attached to their profile.
+    # 5. Student signs up with the pending custom institution attached to their profile and verifies OTP.
     signup_res = await auth_app.client.post(
         "/api/v1/auth/signup",
         json={
@@ -121,13 +121,23 @@ async def test_suggest_custom_institution_during_signup_and_admin_portal_approva
             "username": "custom_student",
             "email": "custom@example.com",
             "password": "Student-password-123",
+            "confirm_password": "Student-password-123",
+            "referral_code": "NOTO50",
             "profile": {"study_level": "university", "institution_id": suggested["id"]},
         },
         headers=API_HEADERS,
     )
     assert signup_res.status_code == 201, signup_res.text
-    assert signup_res.json()["data"]["profile"]["institution_id"] == suggested["id"]
-    assert signup_res.json()["data"]["profile"]["institution_name"] == "Custom Tech University"
+    assert signup_res.json()["data"]["user"]["profile"]["institution_id"] == suggested["id"]
+    assert signup_res.json()["data"]["user"]["profile"]["institution_name"] == "Custom Tech University"
+    otp = auth_app.email_sender.latest_otp("custom@example.com")
+    assert (
+        await auth_app.client.post(
+            "/api/v1/auth/verify-otp",
+            json={"email": "custom@example.com", "otp": otp},
+            headers=API_HEADERS,
+        )
+    ).status_code == 200
 
     # 6. Admin reviews pending institutions in the FastAPI Admin Portal, edits & approves it.
     await login(auth_app)

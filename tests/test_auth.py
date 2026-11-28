@@ -7,17 +7,27 @@ from sqlalchemy import func, select
 
 from app.core.config import settings
 from app.core.security import hash_password, verify_password
-from app.models import Permission, Role, User, UserStatus
+from app.models import (
+    EmailVerification,
+    Permission,
+    ReferralCode,
+    Role,
+    User,
+    UserStatus,
+)
 from app.repositories.users import get_user
 from scripts.seed_initial_data import seed_initial_data
 
 SIGNUP = {
-    "full_name": "Test Student",
+    "name": "Test Student",
     "username": "student_one",
     "email": "student@example.com",
     "password": "Student-password-123",
+    "confirm_password": "Student-password-123",
+    "referral_code": "NOTO50",
+    "study_level": "university",
+    "institution_slug": "nsu",
 }
-
 
 API_HEADERS = {"X-API-Token": settings.API_TOKEN.get_secret_value()}
 
@@ -26,6 +36,24 @@ async def register(context, **overrides):
     return await context.client.post(
         "/api/v1/auth/signup", json=SIGNUP | overrides, headers=API_HEADERS
     )
+
+
+async def verify_student_otp(context, email=SIGNUP["email"], otp=None):
+    code = otp if otp is not None else context.email_sender.latest_otp(email.lower())
+    return await context.client.post(
+        "/api/v1/auth/verify-otp",
+        json={"email": email, "otp": code},
+        headers=API_HEADERS,
+    )
+
+
+async def register_and_verify(context, **overrides):
+    res = await register(context, **overrides)
+    assert res.status_code == 201, res.text
+    email = (overrides.get("email") or SIGNUP["email"]).lower()
+    verify = await verify_student_otp(context, email=email)
+    assert verify.status_code == 200, verify.text
+    return verify.json()["data"]
 
 
 async def student_login(context, **overrides):
@@ -54,6 +82,7 @@ async def add_moderator(context):
             username="moderator",
             email="moderator@example.com",
             password=await hash_password("Moderator-password-123"),
+            is_verified=True,
             roles=[role],
         )
         db.add(user)
@@ -61,34 +90,200 @@ async def add_moderator(context):
         return user.id
 
 
-async def test_signup_login_and_authenticated_student(auth_app):
-    result = await register(
+async def test_signup_otp_welcome_email_login_refresh_logout_and_me(auth_app):
+    # 1. Signup requires matching confirm_password and valid referral_code.
+    mismatch = await register(auth_app, confirm_password="Different-password-123")
+    assert mismatch.status_code == 422
+
+    bad_ref = await register(auth_app, referral_code="INVALID999")
+    assert bad_ref.status_code == 400
+
+    res = await register(
         auth_app,
         username="Student_ONE",
         email="STUDENT@example.com",
-        profile={"study_level": "university", "academic_year": "2026"},
     )
-    assert result.status_code == 201, result.text
-    data = result.json()["data"]
-    assert data["roles"] == ["student"]
-    assert data["username"] == "student_one"
-    assert data["profile"]["study_level"] == "university"
-    assert "password" not in data
-    assert data["email_verified_at"] is None
+    assert res.status_code == 201, res.text
+    signup_data = res.json()["data"]
+    user_data = signup_data["user"]
+    assert user_data["roles"] == ["student"]
+    assert user_data["username"] == "student_one"
+    assert user_data["is_verified"] is False
+    assert user_data["is_profile_approved"] is False
+    assert user_data["is_active"] is True
+    assert user_data["profile"]["study_level"] == "university"
+    assert user_data["profile"]["institution_slug"] == "nsu"
+    assert "password" not in user_data
+
+    # OTP email was sent.
+    otp = auth_app.email_sender.latest_otp("student@example.com")
+    assert len(otp) == 6 and otp.isdigit()
+
+    # Cannot log in before OTP verification.
+    unverified_login = await student_login(auth_app, identifier="STUDENT@EXAMPLE.COM")
+    assert unverified_login.status_code == 403
+
+    # Wrong OTP fails and increments attempts.
+    wrong_otp = await verify_student_otp(auth_app, email="student@example.com", otp="000000" if otp != "000000" else "111111")
+    assert wrong_otp.status_code == 400
+
+    # Valid OTP verifies account, credits referral bonus, sends welcome email, and issues tokens.
+    verified = await verify_student_otp(auth_app, email="student@example.com", otp=otp)
+    assert verified.status_code == 200, verified.text
+    verify_data = verified.json()["data"]
+    assert verify_data["user"]["is_verified"] is True
+    assert verify_data["user"]["profile"]["wallet_balance"] == 50
+    assert verify_data["user"]["profile_completion"]["percentage"] == 0
+    assert verify_data["user"]["profile_completion"]["is_store_public"] is False
+    assert any(
+        m["to_email"] == "student@example.com" and "Welcome to NotoLoop" in m["subject"]
+        for m in auth_app.email_sender.sent
+    )
+
     async with auth_app.factory() as db:
-        user = await get_user(db, data["id"])
+        user = await get_user(db, user_data["id"])
         assert user.password.startswith("$2b$")
         assert await verify_password(SIGNUP["password"], user.password)
+        ref = await db.scalar(select(ReferralCode).where(ReferralCode.code == "NOTO50"))
+        assert ref.used_count == 1
 
+    # Login returns access + refresh tokens and sets refresh cookie.
     login = await student_login(auth_app, identifier="STUDENT@EXAMPLE.COM")
     assert login.status_code == 200, login.text
     assert login.headers["cache-control"] == "no-store"
-    token = login.json()["data"]["access_token"]
+    access_token = login.json()["data"]["access_token"]
+    refresh_token = login.json()["data"]["refresh_token"]
+
     me = await auth_app.client.get(
-        "/api/v1/auth/me", headers={"Authorization": f"Bearer {token}", **API_HEADERS}
+        "/api/v1/auth/me", headers={"Authorization": f"Bearer {access_token}", **API_HEADERS}
     )
     assert me.status_code == 200
-    assert me.json()["data"]["id"] == data["id"]
+    assert me.json()["data"]["id"] == user_data["id"]
+    assert me.json()["data"]["profile_completion"]["total_count"] == 6
+
+    # Refresh rotates refresh token and revokes the previous one.
+    refreshed = await auth_app.client.post(
+        "/api/v1/auth/refresh",
+        json={"refresh_token": refresh_token},
+        headers=API_HEADERS,
+    )
+    assert refreshed.status_code == 200, refreshed.text
+    new_refresh = refreshed.json()["data"]["refresh_token"]
+    assert new_refresh != refresh_token
+
+    reused = await auth_app.client.post(
+        "/api/v1/auth/refresh",
+        json={"refresh_token": refresh_token},
+        headers=API_HEADERS,
+    )
+    assert reused.status_code == 401
+
+    # Logout revokes the active refresh token.
+    logged_out = await auth_app.client.post(
+        "/api/v1/auth/logout",
+        json={"refresh_token": new_refresh},
+        headers=API_HEADERS,
+    )
+    assert logged_out.status_code == 200
+    assert (
+        await auth_app.client.post(
+            "/api/v1/auth/refresh",
+            json={"refresh_token": new_refresh},
+            headers=API_HEADERS,
+        )
+    ).status_code == 401
+
+
+async def test_resend_otp_cooldown_and_forgot_reset_password_flow(auth_app, monkeypatch):
+    monkeypatch.setattr(settings, "OTP_RESEND_COOLDOWN_SECONDS", 45)
+    await register(auth_app)
+
+    # Immediate resend hits cooldown 429.
+    too_soon = await auth_app.client.post(
+        "/api/v1/auth/resend-otp",
+        json={"email": SIGNUP["email"], "purpose": "signup"},
+        headers=API_HEADERS,
+    )
+    assert too_soon.status_code == 429
+    assert int(too_soon.headers["retry-after"]) > 0
+
+    # Backdate created_at so resend succeeds.
+    async with auth_app.factory() as db:
+        row = await db.scalar(select(EmailVerification).order_by(EmailVerification.id.desc()))
+        row.created_at = datetime.now(UTC) - timedelta(seconds=60)
+        await db.commit()
+
+    resent = await auth_app.client.post(
+        "/api/v1/auth/resend-otp",
+        json={"email": SIGNUP["email"], "purpose": "signup"},
+        headers=API_HEADERS,
+    )
+    assert resent.status_code == 200
+    new_otp = auth_app.email_sender.latest_otp(SIGNUP["email"])
+    assert (await verify_student_otp(auth_app, otp=new_otp)).status_code == 200
+
+    # Log in to get tokens, then trigger forgot-password & reset-password.
+    login_res = await student_login(auth_app)
+    old_access = login_res.json()["data"]["access_token"]
+    old_refresh = login_res.json()["data"]["refresh_token"]
+
+    forgot = await auth_app.client.post(
+        "/api/v1/auth/forgot-password",
+        json={"email": SIGNUP["email"]},
+        headers=API_HEADERS,
+    )
+    assert forgot.status_code == 200
+    reset_otp = auth_app.email_sender.latest_otp(SIGNUP["email"])
+
+    reset = await auth_app.client.post(
+        "/api/v1/auth/reset-password",
+        json={
+            "email": SIGNUP["email"],
+            "otp": reset_otp,
+            "new_password": "Brand-New-Password-123",
+            "confirm_password": "Brand-New-Password-123",
+        },
+        headers=API_HEADERS,
+    )
+    assert reset.status_code == 200, reset.text
+
+    # Prior access and refresh tokens are invalidated; new password works.
+    assert (
+        await auth_app.client.get(
+            "/api/v1/auth/me", headers={"Authorization": f"Bearer {old_access}", **API_HEADERS}
+        )
+    ).status_code == 401
+    assert (
+        await auth_app.client.post(
+            "/api/v1/auth/refresh", json={"refresh_token": old_refresh}, headers=API_HEADERS
+        )
+    ).status_code == 401
+    assert (await student_login(auth_app, password="Brand-New-Password-123")).status_code == 200
+
+
+async def test_referral_code_limits_and_expiry(auth_app):
+    async with auth_app.factory() as db:
+        db.add(
+            ReferralCode(
+                code="LIMITED1",
+                bonus_amount=25,
+                max_uses=1,
+                used_count=1,
+                is_active=True,
+            )
+        )
+        db.add(
+            ReferralCode(
+                code="EXPIRED1",
+                bonus_amount=25,
+                expires_at=datetime.now(UTC) - timedelta(days=1),
+                is_active=True,
+            )
+        )
+        await db.commit()
+
+    assert (await register(auth_app, referral_code="LIMITED1")).status_code == 400
+    assert (await register(auth_app, referral_code="EXPIRED1")).status_code == 400
 
 
 @pytest.mark.parametrize(
@@ -96,6 +291,8 @@ async def test_signup_login_and_authenticated_student(auth_app):
     [
         {"roles": ["super_admin"]},
         {"is_active": True},
+        {"is_verified": True},
+        {"is_profile_approved": True},
         {"status": "active"},
         {"email_verified_at": "2026-01-01"},
     ],
@@ -112,18 +309,18 @@ async def test_signup_never_uses_a_privileged_default_role(auth_app):
         await db.commit()
     result = await register(auth_app)
     assert result.status_code == 201
-    assert result.json()["data"]["roles"] == ["student"]
+    assert result.json()["data"]["user"]["roles"] == ["student"]
 
 
 async def test_duplicate_identity_is_rejected_case_insensitively(auth_app):
-    assert (await register(auth_app)).status_code == 201
+    await register_and_verify(auth_app)
     duplicate = await register(auth_app, email="STUDENT@EXAMPLE.COM", username="different_user")
     assert duplicate.status_code == 409
     assert "password" not in duplicate.text
 
 
 async def test_student_and_admin_logins_are_separate(auth_app):
-    await register(auth_app)
+    await register_and_verify(auth_app)
     assert (await admin_login(auth_app, SIGNUP["username"], SIGNUP["password"])).status_code == 400
     assert (
         await student_login(auth_app, identifier="admin", password="Local-test-admin-123")
@@ -134,11 +331,10 @@ async def test_student_and_admin_logins_are_separate(auth_app):
 
 @pytest.mark.parametrize("change", ["suspend", "role", "password", "inactive-role"])
 async def test_account_changes_revoke_existing_student_tokens(auth_app, change):
-    created = await register(auth_app)
-    login = await student_login(auth_app)
-    token = login.json()["data"]["access_token"]
+    data = await register_and_verify(auth_app)
+    token = data["access_token"]
     async with auth_app.factory() as db:
-        user = await get_user(db, created.json()["data"]["id"])
+        user = await get_user(db, data["user"]["id"])
         if change == "suspend":
             user.status = UserStatus.SUSPENDED
         elif change == "role":
@@ -156,8 +352,8 @@ async def test_account_changes_revoke_existing_student_tokens(auth_app, change):
 
 @pytest.mark.parametrize("tamper", ["expired", "signature", "type"])
 async def test_invalid_tokens_are_rejected(auth_app, tamper):
-    await register(auth_app)
-    token = (await student_login(auth_app)).json()["data"]["access_token"]
+    data = await register_and_verify(auth_app)
+    token = data["access_token"]
     payload = jwt.decode(token, options={"verify_signature": False})
     if tamper == "expired":
         payload["exp"] = datetime.now(UTC) - timedelta(seconds=1)
@@ -177,15 +373,19 @@ async def test_invalid_tokens_are_rejected(auth_app, tamper):
 
 async def test_passwords_preserve_spaces_and_reject_bcrypt_truncation(auth_app):
     password = "  Password-with-spaces  "
-    assert (await register(auth_app, password=password)).status_code == 201
+    await register_and_verify(auth_app, password=password, confirm_password=password)
     assert (await student_login(auth_app, password=password)).status_code == 200
     assert (await student_login(auth_app, password=password.strip())).status_code == 401
     assert (
         await register(
-            auth_app, username="long_password", email="other@example.com", password="🙂" * 20
+            auth_app,
+            username="long_password",
+            email="other@example.com",
+            password="🙂" * 20,
+            confirm_password="🙂" * 20,
         )
     ).status_code == 422
-    assert (await register(auth_app, password=123456789)).status_code == 422
+    assert (await register(auth_app, password=123456789, confirm_password=123456789)).status_code == 422
 
 
 async def test_seeder_is_idempotent_and_does_not_reset_password(auth_app):
@@ -196,7 +396,8 @@ async def test_seeder_is_idempotent_and_does_not_reset_password(auth_app):
         assert user.password == original
         assert await db.scalar(select(func.count()).select_from(User)) == 1
         assert await db.scalar(select(func.count()).select_from(Role)) == 3
-        assert await db.scalar(select(func.count()).select_from(Permission)) == 32
+        assert await db.scalar(select(func.count()).select_from(Permission)) == 36
+        assert await db.scalar(select(func.count()).select_from(ReferralCode)) == 1
 
 
 async def test_authentication_attempts_are_limited(auth_app, monkeypatch):

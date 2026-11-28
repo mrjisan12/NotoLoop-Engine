@@ -11,6 +11,7 @@ from app.core.config import settings
 from app.core.exceptions import register_exception_handlers
 from app.core.paths import APP_DIR, PROJECT_DIR
 from app.db.session import AsyncSessionLocal, engine
+from app.services.email import SMTPEmailSender
 from app.services.storage import LocalStorage
 
 
@@ -23,7 +24,9 @@ async def lifespan(app: FastAPI):
         await engine.dispose()
 
 
-def create_application(session_factory=AsyncSessionLocal, file_storage=None) -> FastAPI:
+def create_application(
+    session_factory=AsyncSessionLocal, file_storage=None, email_sender=None
+) -> FastAPI:
     app = FastAPI(
         title=settings.PROJECT_NAME,
         version=settings.VERSION,
@@ -49,6 +52,7 @@ def create_application(session_factory=AsyncSessionLocal, file_storage=None) -> 
     app.state.file_storage = (
         file_storage if file_storage is not None else LocalStorage(storage_root)
     )
+    app.state.email_sender = email_sender if email_sender is not None else SMTPEmailSender()
     if isinstance(app.state.file_storage, LocalStorage):
         for folder in ("profile_photo", "logo"):
             directory = app.state.file_storage.root / folder

@@ -1,48 +1,238 @@
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Body, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from app.api.auth import CurrentStudent
-from app.api.dependencies import DBSession
+from app.api.dependencies import DBSession, EmailService
 from app.core.config import settings
 from app.core.responses import response
-from app.core.security import auth_rate_limiter, create_access_token
-from app.schemas.auth import LoginInput, LoginRead, SignupInput, UserRead
+from app.core.security import auth_rate_limiter
+from app.schemas.auth import (
+    ForgotPasswordInput,
+    LoginInput,
+    LoginRead,
+    LogoutInput,
+    RefreshTokenInput,
+    ResendOtpInput,
+    ResetPasswordInput,
+    SignupInput,
+    SignupRead,
+    UserRead,
+    VerifyOtpInput,
+)
 from app.schemas.response import ApiResponse
-from app.services.auth import login_student, public_user, signup_student
+from app.services.auth import (
+    login_student,
+    logout_student,
+    public_user,
+    refresh_student_tokens,
+    request_password_reset,
+    resend_otp_code,
+    reset_student_password,
+    signup_student,
+    verify_signup_otp,
+)
+
+REFRESH_COOKIE_NAME = "notoloop_refresh"
 
 router = APIRouter(
     responses={
-        400: {"model": ApiResponse[None], "description": "Invalid referral or request"},
+        400: {"model": ApiResponse[None], "description": "Invalid referral, OTP, or request"},
         401: {"model": ApiResponse[None], "description": "Invalid credentials or token"},
+        403: {"model": ApiResponse[None], "description": "Account unverified or inactive"},
         409: {"model": ApiResponse[None], "description": "Username or email already registered"},
         422: {"model": ApiResponse[dict], "description": "Request validation failed"},
-        429: {"model": ApiResponse[None], "description": "Too many authentication attempts"},
-        503: {"model": ApiResponse[None], "description": "Registration is unavailable"},
+        429: {"model": ApiResponse[None], "description": "Too many requests"},
+        503: {"model": ApiResponse[None], "description": "Registration or email unavailable"},
     }
 )
 
 
-@router.post("/signup", response_model=ApiResponse[UserRead], status_code=201)
-async def signup(payload: SignupInput, request: Request, db: DBSession) -> JSONResponse:
+def _set_refresh_cookie(res: JSONResponse, refresh_token: str, *, remember: bool = True) -> None:
+    kwargs = {
+        "key": REFRESH_COOKIE_NAME,
+        "value": refresh_token,
+        "httponly": True,
+        "secure": settings.SESSION_COOKIE_SECURE,
+        "samesite": "lax",
+        "path": f"{settings.API_V1_STR}/auth",
+    }
+    if remember:
+        kwargs["max_age"] = settings.REFRESH_TOKEN_EXPIRE_DAYS * 86400
+    res.set_cookie(**kwargs)
+
+
+def _clear_refresh_cookie(res: JSONResponse) -> None:
+    res.delete_cookie(
+        key=REFRESH_COOKIE_NAME,
+        path=f"{settings.API_V1_STR}/auth",
+        samesite="lax",
+    )
+
+
+def _token_payload(user, access_token: str, refresh_token: str) -> LoginRead:
+    return LoginRead(
+        access_token=access_token,
+        refresh_token=refresh_token,
+        expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        refresh_expires_in=settings.REFRESH_TOKEN_EXPIRE_DAYS * 86400,
+        user=public_user(user),
+    )
+
+
+@router.post("/signup", response_model=ApiResponse[SignupRead], status_code=201)
+async def signup(
+    payload: SignupInput,
+    request: Request,
+    db: DBSession,
+    email_sender: EmailService,
+) -> JSONResponse:
+    """Register a student with a valid referral code and send a 6-digit verification OTP."""
     auth_rate_limiter.check(request, "signup")
-    user = await signup_student(db, payload)
-    return response(True, "Student account created", 201, public_user(user))
+    user, referral = await signup_student(db, payload, email_sender)
+    data = SignupRead(
+        email=user.email,
+        otp_expires_in=settings.OTP_EXPIRE_MINUTES * 60,
+        resend_cooldown_seconds=settings.OTP_RESEND_COOLDOWN_SECONDS,
+        referral_bonus_amount=referral.bonus_amount,
+        user=public_user(user),
+    )
+    return response(
+        True,
+        "Verification code sent to your email. Enter the 6-digit OTP to complete registration.",
+        201,
+        data,
+    )
+
+
+@router.post("/verify-otp", response_model=ApiResponse[LoginRead])
+async def verify_otp(
+    payload: VerifyOtpInput,
+    request: Request,
+    db: DBSession,
+    email_sender: EmailService,
+) -> JSONResponse:
+    """Verify the 6-digit email OTP, activate the student account, and return JWT tokens."""
+    auth_rate_limiter.check(request, "verify-otp")
+    user, access_token, refresh_token = await verify_signup_otp(db, payload, email_sender)
+    res = response(
+        True,
+        "Email verified and registration completed",
+        200,
+        _token_payload(user, access_token, refresh_token),
+        headers={"Cache-Control": "no-store"},
+    )
+    _set_refresh_cookie(res, refresh_token)
+    return res
+
+
+@router.post("/resend-otp", response_model=ApiResponse[None])
+async def resend_otp(
+    payload: ResendOtpInput,
+    request: Request,
+    db: DBSession,
+    email_sender: EmailService,
+) -> JSONResponse:
+    """Resend a 6-digit OTP code with cooldown and rate limiting."""
+    auth_rate_limiter.check(request, "resend-otp")
+    await resend_otp_code(db, str(payload.email), payload.purpose, email_sender)
+    return response(True, "If applicable, a new verification code has been sent to your email.", 200)
 
 
 @router.post("/login", response_model=ApiResponse[LoginRead])
 async def login(payload: LoginInput, request: Request, db: DBSession) -> JSONResponse:
+    """Authenticate a verified active student and issue access and refresh tokens."""
     auth_rate_limiter.check(request, "student-login")
-    user = await login_student(db, payload.identifier, payload.password)
-    data = LoginRead(
-        access_token=create_access_token(user.id, user.password),
-        expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
-        user=public_user(user),
+    user, access_token, refresh_token = await login_student(
+        db, payload.identifier, payload.password
     )
-    return response(True, "Login successful", 200, data, headers={"Cache-Control": "no-store"})
+    res = response(
+        True,
+        "Login successful",
+        200,
+        _token_payload(user, access_token, refresh_token),
+        headers={"Cache-Control": "no-store"},
+    )
+    _set_refresh_cookie(res, refresh_token, remember=payload.remember_me)
+    return res
+
+
+@router.post("/refresh", response_model=ApiResponse[LoginRead])
+async def refresh(
+    request: Request,
+    db: DBSession,
+    payload: RefreshTokenInput | None = Body(default=None),
+) -> JSONResponse:
+    """Rotate refresh token and issue a fresh access + refresh token pair."""
+    raw_refresh = (payload.refresh_token if payload else None) or request.cookies.get(
+        REFRESH_COOKIE_NAME
+    )
+    if not raw_refresh:
+        raise HTTPException(401, "Refresh token is required", headers={"WWW-Authenticate": "Bearer"})
+    user, access_token, new_refresh = await refresh_student_tokens(db, raw_refresh)
+    res = response(
+        True,
+        "Token refreshed",
+        200,
+        _token_payload(user, access_token, new_refresh),
+        headers={"Cache-Control": "no-store"},
+    )
+    _set_refresh_cookie(res, new_refresh)
+    return res
+
+
+@router.post("/logout", response_model=ApiResponse[None])
+async def logout(
+    request: Request,
+    db: DBSession,
+    payload: LogoutInput | None = Body(default=None),
+) -> JSONResponse:
+    """Revoke the refresh token and clear the refresh cookie."""
+    raw_refresh = (payload.refresh_token if payload else None) or request.cookies.get(
+        REFRESH_COOKIE_NAME
+    )
+    await logout_student(db, raw_refresh)
+    res = response(True, "Logged out successfully", 200, headers={"Cache-Control": "no-store"})
+    _clear_refresh_cookie(res)
+    return res
+
+
+@router.post("/forgot-password", response_model=ApiResponse[None])
+async def forgot_password(
+    payload: ForgotPasswordInput,
+    request: Request,
+    db: DBSession,
+    email_sender: EmailService,
+) -> JSONResponse:
+    """Send a 6-digit password reset OTP if a verified active student account exists."""
+    auth_rate_limiter.check(request, "forgot-password")
+    await request_password_reset(db, str(payload.email), email_sender)
+    return response(
+        True,
+        "If an account exists with this email, a password reset code has been sent.",
+        200,
+    )
+
+
+@router.post("/reset-password", response_model=ApiResponse[None])
+async def reset_password(
+    payload: ResetPasswordInput, request: Request, db: DBSession
+) -> JSONResponse:
+    """Confirm the 6-digit reset OTP and update the student's password."""
+    auth_rate_limiter.check(request, "reset-password")
+    await reset_student_password(db, payload)
+    res = response(
+        True,
+        "Password has been reset successfully. Please sign in with your new password.",
+        200,
+        headers={"Cache-Control": "no-store"},
+    )
+    _clear_refresh_cookie(res)
+    return res
 
 
 @router.get("/me", response_model=ApiResponse[UserRead])
 async def me(user: CurrentStudent) -> JSONResponse:
+    """Return the current authenticated student and profile completion state."""
     return response(
         True, "Authenticated student", 200, public_user(user), headers={"Cache-Control": "no-store"}
     )

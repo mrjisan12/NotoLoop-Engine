@@ -14,7 +14,7 @@ from app.admin.services.setup import (
     search_options,
 )
 from app.admin.templating import redirect, render
-from app.models import Institution, StudyLevel
+from app.models import Institution, ReferralCode, StudyLevel
 from app.permissions.dependencies import require_permission
 from app.permissions.policies import can_admin
 
@@ -67,6 +67,8 @@ def resource_router(resource):
             if resource.key == "institutions"
             else ("subtitle", "badge")
             if resource.key == "study_levels"
+            else ("description", "max_uses")
+            if resource.key == "referral_codes"
             else ()
         )
         values = await form_values(request, checkboxes=checkboxes, nullable=nullable)
@@ -104,7 +106,7 @@ def resource_router(resource):
         status: str = Query(default="all", max_length=20),
         page: int = Query(default=1, ge=1),
     ):
-        columns = [resource.model.name]
+        columns = [ReferralCode.code, ReferralCode.description] if resource.key == "referral_codes" else [resource.model.name]
         extra_filters = []
         if resource.key == "institutions":
             columns.extend([Institution.short_name, Institution.slug, Institution.location])
@@ -158,6 +160,8 @@ def resource_router(resource):
             defaults["is_popular"] = False
         elif resource.key == "study_levels":
             defaults["sort_order"] = 0
+        elif resource.key == "referral_codes":
+            defaults["bonus_amount"] = 0
         return await form_page(request, db, defaults)
 
     @routes.post("/create", name=f"{route_name}_create_submit", dependencies=guard("create"))

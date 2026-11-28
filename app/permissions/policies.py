@@ -17,9 +17,10 @@ def is_staff(user: User) -> bool:
 
 
 def is_student(user: User) -> bool:
-    # Mixed-role accounts are deliberately excluded from the public student API.
+    # Mixed-role or unverified accounts are excluded from the authenticated student API.
     return (
         is_enabled(user)
+        and user.is_verified
         and active_role_names(user) == {"student"}
         and all(role.name == "student" for role in user.roles)
     )

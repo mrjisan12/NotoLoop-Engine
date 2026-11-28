@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.db.session import AsyncSessionLocal
+from app.services.email import EmailSender
 from app.services.storage import FileStorage
 
 api_token_header = APIKeyHeader(
@@ -43,6 +44,11 @@ async def get_api_storage(request: Request) -> FileStorage:
     return request.app.state.file_storage
 
 
+async def get_email_sender(request: Request) -> EmailSender:
+    return request.app.state.email_sender
+
+
 # Add `db: DBSession` to an async route to use the database.
 DBSession = Annotated[AsyncSession, Depends(get_db)]
 ApiStorage = Annotated[FileStorage, Depends(get_api_storage)]
+EmailService = Annotated[EmailSender, Depends(get_email_sender)]

@@ -42,6 +42,18 @@ async def verify_password(password: str, hashed: str) -> bool:
         return False
 
 
+def generate_otp_code() -> str:
+    return f"{secrets.randbelow(1_000_000):06d}"
+
+
+def generate_refresh_token() -> str:
+    return secrets.token_urlsafe(48)
+
+
+def hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
 def password_fingerprint(hashed: str) -> str:
     return hmac.new(
         settings.SECRET_KEY.get_secret_value().encode(), hashed.encode(), hashlib.sha256

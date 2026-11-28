@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from enum import Enum as PythonEnum
 
-from sqlalchemy import Boolean, Column, DateTime, Enum, ForeignKey, String, Table, true
+from sqlalchemy import Boolean, Column, DateTime, Enum, ForeignKey, String, Table, false, func, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import BIGINT, Base, TimestampMixin
@@ -39,11 +39,25 @@ class User(TimestampMixin, Base):
         server_default="active",
     )
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    is_verified: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    is_profile_approved: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false()
+    )
+    profile_approval_status: Mapped[str] = mapped_column(
+        String(30), default="incomplete", server_default="incomplete"
+    )
+    profile_submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    profile_approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    profile_rejection_reason: Mapped[str | None] = mapped_column(String(500))
     referral_code: Mapped[str | None] = mapped_column(String(20), unique=True)
     referred_by_user_id: Mapped[int | None] = mapped_column(
         BIGINT, ForeignKey("users.id", ondelete="SET NULL")
     )
+    signup_referral_code_id: Mapped[int | None] = mapped_column(
+        BIGINT, ForeignKey("referral_codes.id", ondelete="SET NULL")
+    )
     email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     roles: Mapped[list[Role]] = relationship(  # noqa: F821
         secondary=user_roles, back_populates="users", lazy="selectin", passive_deletes=True
     )
@@ -54,6 +68,23 @@ class User(TimestampMixin, Base):
         cascade="all, delete-orphan",
         passive_deletes=True,
     )
+    signup_referral: Mapped[ReferralCode | None] = relationship(  # noqa: F821
+        foreign_keys=[signup_referral_code_id],
+        lazy="selectin",
+    )
 
     def __str__(self) -> str:
         return f"{self.full_name} ({self.username})"
+
+
+class RefreshToken(Base):
+    __tablename__ = "refresh_tokens"
+
+    id: Mapped[int] = mapped_column(BIGINT, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        BIGINT, ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

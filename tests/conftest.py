@@ -1,4 +1,5 @@
 import os
+import re
 from types import SimpleNamespace
 
 # Tests never use the developer's PostgreSQL server or bootstrap credentials.
@@ -14,6 +15,7 @@ os.environ.update(
         "ENVIRONMENT": "test",
         "SESSION_COOKIE_SECURE": "false",
         "AUTH_RATE_LIMIT_PER_MINUTE": "10",
+        "EMAIL_ENABLED": "false",
     }
 )
 
@@ -29,6 +31,29 @@ from app.db.base import Base
 from app.main import create_application
 from app.services.storage import LocalStorage
 from scripts.seed_initial_data import seed_initial_data
+
+
+class MemoryEmailSender:
+    def __init__(self):
+        self.sent: list[dict] = []
+
+    async def send(self, *, to_email: str, subject: str, text_body: str, html_body: str) -> None:
+        self.sent.append(
+            {
+                "to_email": to_email,
+                "subject": subject,
+                "text_body": text_body,
+                "html_body": html_body,
+            }
+        )
+
+    def latest_otp(self, to_email: str) -> str:
+        for item in reversed(self.sent):
+            if item["to_email"] == to_email:
+                match = re.search(r"\b(\d{6})\b", item["text_body"])
+                if match:
+                    return match.group(1)
+        raise AssertionError(f"No 6-digit OTP email found for {to_email}")
 
 
 @pytest.fixture(autouse=True)
@@ -54,8 +79,11 @@ async def auth_app(tmp_path):
     async with factory() as db:
         admin = await seed_initial_data(db)
         admin_id = admin.id
+    email_sender = MemoryEmailSender()
     app = create_application(
-        session_factory=factory, file_storage=LocalStorage(tmp_path / "storage")
+        session_factory=factory,
+        file_storage=LocalStorage(tmp_path / "storage"),
+        email_sender=email_sender,
     )
 
     async def override_db():
@@ -67,6 +95,12 @@ async def auth_app(tmp_path):
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://testserver"
         ) as client:
-            yield SimpleNamespace(app=app, client=client, factory=factory, admin_id=admin_id)
+            yield SimpleNamespace(
+                app=app,
+                client=client,
+                factory=factory,
+                admin_id=admin_id,
+                email_sender=email_sender,
+            )
     finally:
         await engine.dispose()

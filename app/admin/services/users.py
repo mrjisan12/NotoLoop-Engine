@@ -1,4 +1,5 @@
 import secrets
+from datetime import UTC, datetime
 
 from fastapi import HTTPException
 
@@ -61,7 +62,9 @@ async def save_user(db, actor, payload, user=None):
             **values,
             password=await hash_password(payload.password),
             roles=roles,
-            referral_code=secrets.token_hex(10),
+            is_verified=True,
+            email_verified_at=datetime.now(UTC),
+            referral_code=secrets.token_hex(6).upper(),
         )
         if any(role.name == "student" for role in roles):
             user.profile = UserProfile()
@@ -105,3 +108,15 @@ async def save_profile(db, actor, user, payload, *, photo=None, storage=None):
         raise
     if new_photo and old_photo != new_photo:
         await delete_profile_photo(storage, old_photo, user_id)
+
+
+async def approve_user_profile(db, actor, user):
+    authorize_target(actor, "profiles:update", user)
+    user.is_profile_approved = True
+    user.profile_approval_status = "approved"
+    user.profile_approved_at = datetime.now(UTC)
+    user.profile_rejection_reason = None
+    if user.profile is not None and user.profile.store_name:
+        user.profile.has_store = True
+        user.profile.is_store_verified = True
+    await commit(db)

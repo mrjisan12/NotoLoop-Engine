@@ -6,7 +6,9 @@
   <div class="page-heading">
     <div>
       <span class="eyebrow">SETUP</span>
-      <h1>{{ title|capitalize }}<span class="heading-dot">.</span></h1>
+      <h1>
+        {{ title|capitalize }}<span class="heading-dot">.</span>
+      </h1>
       <p>Active and verified records are available in signup and profile dropdowns.</p>
     </div>
   </div>
@@ -17,58 +19,65 @@
     {{ csrf() }}
     {{ error_summary() }}
     <div class="form-grid">
-      {% if resource.key == "study_levels" %}
-        {{ field('code', 'Code', required=true, maxlength=30, placeholder='e.g. university') }}
-      {% elif resource.key == "institutions" %}
-        <div class="field">
-          <label for="study_level_id">Study level <span class="required">*</span></label>
-          <select id="study_level_id" name="study_level_id" required>
-            <option value="">Select study level</option>
-            {% for level in study_levels %}
-              <option value="{{ level.id }}"
-                      {% if (values.get('study_level_id')|string) == (level.id|string) %}selected{% endif %}>
-                {{ level.name }} ({{ level.code }})
-              </option>
-            {% endfor %}
-          </select>
-          {% if errors.get("study_level_id") %}
-            <small class="field-error">{{ errors['study_level_id'] }}</small>
-          {% endif %}
-        </div>
-      {% endif %}
-      {{ field('name', 'Name', required=true, maxlength=200 if resource.key == 'institutions' else 150) }}
-      {% if resource.key == "study_levels" %}
-        {{ field('subtitle', 'Subtitle', maxlength=200, placeholder='e.g. Undergraduate, Graduate & Masters') }}
-        {{ field('badge', 'Badge', maxlength=80, placeholder='e.g. Higher Ed') }}
-        {{ field('sort_order', 'Sort order', type='number', placeholder='0') }}
-      {% elif resource.key == "institutions" %}
-        {{ field('short_name', 'Short name', maxlength=50, placeholder='e.g. NSU') }}
-        {{ field('slug', 'Slug', maxlength=80, placeholder='Auto-generated if empty') }}
-        {{ field('category', 'Category', maxlength=100, placeholder='e.g. Private University') }}
-        {{ field('location', 'Location', maxlength=150, placeholder='e.g. Bashundhara, Dhaka') }}
-        <div class="field full-width">
-          <label for="logo">Logo</label>
-          <div class="profile-photo-field">
-            <div class="profile-photo-preview">
-              <img data-photo-preview
-                   {% if logo_url %}src="{{ logo_url }}"{% else %}hidden{% endif %}
-                   alt="Institution logo preview"
-                   width="88"
-                   height="88">
-              <span data-photo-placeholder
-                    {% if logo_url %}hidden{% endif %}>{{ icon("grid") }}</span>
-            </div>
-            <div class="profile-photo-control">
-              <input id="logo"
-                     type="file"
-                     name="logo"
-                     accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
-                     data-photo-upload
-                     aria-describedby="logo_help">
-              <small id="logo_help">JPG, PNG or WebP, up to {{ logo_max_mb }} MB. Leave empty to keep the current logo.</small>
+      {% if resource.key == "referral_codes" %}
+        {{ field('code', 'Referral code', required=true, maxlength=40, placeholder='e.g. NOTO50') }}
+        {{ field('description', 'Description', maxlength=255, placeholder='e.g. Spring 2026 launch bonus') }}
+        {{ field('bonus_amount', 'Bonus amount (৳)', type='number', placeholder='50') }}
+        {{ field('max_uses', 'Max uses (optional)', type='number', placeholder='Leave blank for unlimited') }}
+      {% else %}
+        {% if resource.key == "study_levels" %}
+          {{ field('code', 'Code', required=true, maxlength=30, placeholder='e.g. university') }}
+        {% elif resource.key == "institutions" %}
+          <div class="field">
+            <label for="study_level_id">
+              Study level <span class="required">*</span>
+            </label>
+            <select id="study_level_id" name="study_level_id" required>
+              <option value="">Select study level</option>
+              {% for level in study_levels %}
+                <option value="{{ level.id }}"
+                        {% if (values.get('study_level_id')|string) == (level.id|string) %}selected{% endif %}>
+                  {{ level.name }} ({{ level.code }})
+                </option>
+              {% endfor %}
+            </select>
+            {% if errors.get("study_level_id") %}<small class="field-error">{{ errors['study_level_id'] }}</small>{% endif %}
+          </div>
+        {% endif %}
+        {{ field('name', 'Name', required=true, maxlength=200 if resource.key == 'institutions' else 150) }}
+        {% if resource.key == "study_levels" %}
+          {{ field('subtitle', 'Subtitle', maxlength=200, placeholder='e.g. Undergraduate, Graduate & Masters') }}
+          {{ field('badge', 'Badge', maxlength=80, placeholder='e.g. Higher Ed') }}
+          {{ field('sort_order', 'Sort order', type='number', placeholder='0') }}
+        {% elif resource.key == "institutions" %}
+          {{ field('short_name', 'Short name', maxlength=50, placeholder='e.g. NSU') }}
+          {{ field('slug', 'Slug', maxlength=80, placeholder='Auto-generated if empty') }}
+          {{ field('category', 'Category', maxlength=100, placeholder='e.g. Private University') }}
+          {{ field('location', 'Location', maxlength=150, placeholder='e.g. Bashundhara, Dhaka') }}
+          <div class="field full-width">
+            <label for="logo">Logo</label>
+            <div class="profile-photo-field">
+              <div class="profile-photo-preview">
+                <img data-photo-preview
+                     {% if logo_url %}src="{{ logo_url }}"{% else %}hidden{% endif %}
+                     alt="Institution logo preview"
+                     width="88"
+                     height="88">
+                <span data-photo-placeholder
+                      {% if logo_url %}hidden{% endif %}>{{ icon("grid") }}</span>
+              </div>
+              <div class="profile-photo-control">
+                <input id="logo"
+                       type="file"
+                       name="logo"
+                       accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                       data-photo-upload
+                       aria-describedby="logo_help">
+                <small id="logo_help">JPG, PNG or WebP, up to {{ logo_max_mb }} MB. Leave empty to keep the current logo.</small>
+              </div>
             </div>
           </div>
-        </div>
+        {% endif %}
       {% endif %}
     </div>
     {% if resource.key == "institutions" %}
@@ -92,7 +101,7 @@
              name="is_active"
              value="1"
              {% if values.get('is_active') %}checked{% endif %}>
-      <span>Active<small>Inactive records are hidden from dropdown search results.</small></span>
+      <span>Active<small>Inactive records are hidden from dropdown search results and signup.</small></span>
     </label>
     <div class="form-actions">
       <a class="button button-secondary"

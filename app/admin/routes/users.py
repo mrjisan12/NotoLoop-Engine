@@ -7,6 +7,7 @@ from app.admin.forms import form_values, validate_form
 from app.admin.services.common import find_or_404
 from app.admin.services.setup import profile_choice_context
 from app.admin.services.users import (
+    approve_user_profile,
     authorize_target,
     delete_user,
     list_users,
@@ -211,3 +212,14 @@ async def profile_submit(
             await photo.close()
     user = await find_or_404(db, User, user_id)
     return await profile_form(request, db, storage, user, values, errors=errors, status_code=status)
+
+
+@router.post(
+    "/{user_id}/approve-profile",
+    name="admin_user_approve_profile",
+    dependencies=[Depends(require_permission("profiles:update"))],
+)
+async def approve_profile(request: Request, user_id: int, actor: CurrentAdmin, db: AdminDB):
+    user = await find_or_404(db, User, user_id)
+    await approve_user_profile(db, actor, user)
+    return redirect(request, "admin_users", "Student profile approved.")

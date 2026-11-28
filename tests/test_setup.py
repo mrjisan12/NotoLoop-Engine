@@ -185,6 +185,8 @@ async def test_inactive_and_invalid_choices_cannot_be_forged(auth_app, path, key
         "username": "new_student",
         "email": "new@student.example",
         "password": "Student-password-123",
+        "confirm_password": "Student-password-123",
+        "referral_code": "NOTO50",
         "profile": {field: inactive_id},
     }
     assert (
@@ -236,7 +238,7 @@ async def test_new_setup_permissions_are_discovered(auth_app):
     from app.permissions.catalog import discover_permissions
 
     names = discover_permissions(auth_app.app)
-    for key in ["study_levels", "institutions", "subjects"]:
+    for key in ["study_levels", "institutions", "subjects", "referral_codes"]:
         assert all(f"{key}:{action}" in names for action in ["create", "read", "update", "delete"])
     assert "institutions:approve" in names
 
@@ -250,12 +252,14 @@ async def test_student_signup_accepts_active_setup_ids(auth_app):
             "username": "setup_student",
             "email": "setup@example.com",
             "password": "Student-password-123",
+            "confirm_password": "Student-password-123",
+            "referral_code": "NOTO50",
             "profile": ids,
         },
         headers=API_HEADERS,
     )
     assert response.status_code == 201, response.text
-    profile = response.json()["data"]["profile"]
+    profile = response.json()["data"]["user"]["profile"]
     assert all(profile[field] == selected for field, selected in ids.items())
     assert profile["study_level"] == "diploma"
     assert profile["institution_slug"] == "dhaka_test"

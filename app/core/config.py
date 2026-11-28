@@ -17,9 +17,21 @@ class Settings(BaseSettings):
     API_TOKEN: SecretStr = Field(default=SecretStr("1234"), min_length=1)
     CORS_ORIGINS: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
     ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=30, ge=1, le=1440)
+    REFRESH_TOKEN_EXPIRE_DAYS: int = Field(default=7, ge=1, le=90)
+    OTP_EXPIRE_MINUTES: int = Field(default=10, ge=1, le=60)
+    OTP_RESEND_COOLDOWN_SECONDS: int = Field(default=45, ge=5, le=300)
+    OTP_MAX_ATTEMPTS: int = Field(default=5, ge=1, le=20)
     ADMIN_SESSION_MAX_AGE: int = Field(default=28800, ge=60)
     SESSION_COOKIE_SECURE: bool = False
     AUTH_RATE_LIMIT_PER_MINUTE: int = Field(default=10, ge=1)
+    SMTP_HOST: str = "smtp.gmail.com"
+    SMTP_PORT: int = Field(default=587, ge=1, le=65535)
+    SMTP_USERNAME: str = ""
+    SMTP_PASSWORD: SecretStr = SecretStr("")
+    SMTP_FROM_EMAIL: str = ""
+    SMTP_FROM_NAME: str = "NotoLoop"
+    SMTP_USE_TLS: bool = True
+    EMAIL_ENABLED: bool = False
     SUPER_ADMIN_USERNAME: str = "admin"
     SUPER_ADMIN_EMAIL: str = "admin@example.com"
     SUPER_ADMIN_PASSWORD: SecretStr | None = None

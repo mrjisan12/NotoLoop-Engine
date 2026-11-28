@@ -38,12 +38,12 @@
         </a>
       {% endif %}
     {% endfor %}
-    {% set setup_items = [('study_levels', 'Study Levels'), ('institutions', 'Institutions'), ('subjects', 'Subjects')] %}
-    {% if can(admin_user, "study_levels:read") or can(admin_user, "institutions:read") or can(admin_user, "subjects:read") %}
+    {% set setup_items = [('study_levels', 'Study Levels'), ('institutions', 'Institutions'), ('subjects', 'Subjects'), ('referral_codes', 'Referral Codes')] %}
+    {% if can(admin_user, "study_levels:read") or can(admin_user, "institutions:read") or can(admin_user, "subjects:read") or can(admin_user, "referral_codes:read") %}
       <details class="nav-group"
-               data-current="{{ 'true' if active_page in ['study_levels', 'institutions', 'subjects'] else 'false' }}"
-               {% if active_page in ['study_levels', 'institutions', 'subjects'] %}open{% endif %}>
-        <summary class="nav-link nav-parent {% if active_page in ['study_levels', 'institutions', 'subjects'] %}is-current{% endif %}"
+               data-current="{{ 'true' if active_page in ['study_levels', 'institutions', 'subjects', 'referral_codes'] else 'false' }}"
+               {% if active_page in ['study_levels', 'institutions', 'subjects', 'referral_codes'] %}open{% endif %}>
+        <summary class="nav-link nav-parent {% if active_page in ['study_levels', 'institutions', 'subjects', 'referral_codes'] %}is-current{% endif %}"
                  title="Setup"
                  aria-label="Setup"><span class="nav-icon">{{ icon("settings") }}</span><span class="nav-link-text">Setup</span><span class="nav-caret" aria-hidden="true">{{ icon("chevron") }}</span></summary>
         <div class="nav-children">

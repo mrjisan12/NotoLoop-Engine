@@ -1,0 +1,147 @@
+from __future__ import annotations
+
+import logging
+import smtplib
+from email.message import EmailMessage
+from html import escape
+from typing import Protocol
+
+from fastapi import HTTPException
+from starlette.concurrency import run_in_threadpool
+
+from app.core.config import settings
+
+logger = logging.getLogger(__name__)
+
+
+class EmailSender(Protocol):
+    async def send(self, *, to_email: str, subject: str, text_body: str, html_body: str) -> None: ...
+
+
+class SMTPEmailSender:
+    """Send transactional emails via SMTP (e.g., Gmail) without blocking the event loop."""
+
+    def _send_sync(self, *, to_email: str, subject: str, text_body: str, html_body: str) -> None:
+        from_email = settings.SMTP_FROM_EMAIL.strip() or settings.SMTP_USERNAME.strip()
+        if not settings.EMAIL_ENABLED or not settings.SMTP_USERNAME.strip() or not from_email:
+            logger.info("Email delivery disabled or unconfigured; skipping send to %s (%s)", to_email, subject)
+            return
+
+        msg = EmailMessage()
+        msg["Subject"] = subject
+        msg["From"] = f"{settings.SMTP_FROM_NAME} <{from_email}>"
+        msg["To"] = to_email
+        msg.set_content(text_body)
+        msg.add_alternative(html_body, subtype="html")
+
+        password = settings.SMTP_PASSWORD.get_secret_value()
+        with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=15) as server:
+            if settings.SMTP_USE_TLS:
+                server.starttls()
+            if settings.SMTP_USERNAME and password:
+                server.login(settings.SMTP_USERNAME, password)
+            server.send_message(msg)
+
+    async def send(self, *, to_email: str, subject: str, text_body: str, html_body: str) -> None:
+        try:
+            await run_in_threadpool(
+                self._send_sync,
+                to_email=to_email,
+                subject=subject,
+                text_body=text_body,
+                html_body=html_body,
+            )
+        except (OSError, smtplib.SMTPException):
+            logger.exception("SMTP email delivery failed for %s", to_email)
+            raise HTTPException(
+                503, "Unable to send email right now. Please try again shortly."
+            ) from None
+
+
+def _wrap_html(title: str, body_html: str) -> str:
+    return (
+        "<!doctype html><html><body style=\"font-family:Arial,sans-serif;background:#f8fafc;"
+        "padding:24px;color:#0f172a;\">"
+        "<div style=\"max-width:520px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;"
+        "border-radius:16px;padding:28px;\">"
+        f"<h2 style=\"margin:0 0 12px;color:#003366;\">{escape(title)}</h2>"
+        f"{body_html}"
+        "<hr style=\"border:none;border-top:1px solid #e2e8f0;margin:24px 0;\">"
+        "<p style=\"margin:0;font-size:12px;color:#64748b;\">NotoLoop Academic Marketplace</p>"
+        "</div></body></html>"
+    )
+
+
+async def send_signup_otp_email(
+    sender: EmailSender, *, to_email: str, full_name: str, otp: str
+) -> None:
+    safe_name = escape(full_name)
+    text = (
+        f"Hi {full_name},\n\n"
+        f"Your NotoLoop email verification code is: {otp}\n"
+        f"This code expires in {settings.OTP_EXPIRE_MINUTES} minutes.\n\n"
+        "If you did not request this, you can safely ignore this email."
+    )
+    html = _wrap_html(
+        "Verify your NotoLoop email",
+        f"<p>Hi {safe_name},</p>"
+        "<p>Use the 6-digit verification code below to complete your NotoLoop registration:</p>"
+        f"<p style=\"font-size:28px;font-weight:bold;letter-spacing:6px;color:#003366;"
+        f"background:#f1f5f9;padding:14px 20px;border-radius:12px;display:inline-block;\">{escape(otp)}</p>"
+        f"<p style=\"color:#475569;font-size:13px;\">This code expires in {settings.OTP_EXPIRE_MINUTES} minutes.</p>",
+    )
+    await sender.send(
+        to_email=to_email,
+        subject="Your NotoLoop Verification Code",
+        text_body=text,
+        html_body=html,
+    )
+
+
+async def send_registration_success_email(
+    sender: EmailSender, *, to_email: str, full_name: str
+) -> None:
+    safe_name = escape(full_name)
+    text = (
+        f"Welcome to NotoLoop, {full_name}!\n\n"
+        "Your email has been verified and your student account is now registered.\n"
+        "Next step: sign in and complete your profile and store details to get approved and launch your study hub."
+    )
+    html = _wrap_html(
+        "Welcome to NotoLoop!",
+        f"<p>Hi {safe_name},</p>"
+        "<p>Your email has been verified and your student account is successfully registered.</p>"
+        "<p>Sign in to complete your academic, store, and payout details for admin approval.</p>",
+    )
+    await sender.send(
+        to_email=to_email,
+        subject="Welcome to NotoLoop — Registration Successful",
+        text_body=text,
+        html_body=html,
+    )
+
+
+async def send_password_reset_otp_email(
+    sender: EmailSender, *, to_email: str, full_name: str, otp: str
+) -> None:
+    safe_name = escape(full_name)
+    text = (
+        f"Hi {full_name},\n\n"
+        f"Your NotoLoop password reset code is: {otp}\n"
+        f"This code expires in {settings.OTP_EXPIRE_MINUTES} minutes.\n\n"
+        "If you did not request a password reset, please ignore this email."
+    )
+    html = _wrap_html(
+        "Reset your NotoLoop password",
+        f"<p>Hi {safe_name},</p>"
+        "<p>Use the 6-digit code below to reset your NotoLoop password:</p>"
+        f"<p style=\"font-size:28px;font-weight:bold;letter-spacing:6px;color:#003366;"
+        f"background:#f1f5f9;padding:14px 20px;border-radius:12px;display:inline-block;\">{escape(otp)}</p>"
+        f"<p style=\"color:#475569;font-size:13px;\">This code expires in {settings.OTP_EXPIRE_MINUTES} minutes.</p>",
+    )
+    await sender.send(
+        to_email=to_email,
+        subject="NotoLoop Password Reset Code",
+        text_body=text,
+        html_body=html,
+    )

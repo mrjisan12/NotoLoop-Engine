@@ -52,18 +52,29 @@ async def moderator(context):
 
 
 async def student(context, username="student_one"):
+    headers = {"X-API-Token": settings.API_TOKEN.get_secret_value()}
+    email = f"{username}@example.com"
     response = await context.client.post(
         "/api/v1/auth/signup",
         json={
             "full_name": "Test Student",
             "username": username,
-            "email": f"{username}@example.com",
+            "email": email,
             "password": "Student-password-123",
+            "confirm_password": "Student-password-123",
+            "referral_code": "NOTO50",
         },
-        headers={"X-API-Token": settings.API_TOKEN.get_secret_value()},
+        headers=headers,
     )
     assert response.status_code == 201, response.text
-    return response.json()["data"]
+    otp = context.email_sender.latest_otp(email)
+    verify = await context.client.post(
+        "/api/v1/auth/verify-otp",
+        json={"email": email, "otp": otp},
+        headers=headers,
+    )
+    assert verify.status_code == 200, verify.text
+    return verify.json()["data"]["user"]
 
 
 def account_data(role_ids, **overrides):

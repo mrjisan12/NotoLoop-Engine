@@ -4,8 +4,13 @@ from pydantic import BaseModel
 from sqlalchemy import or_, select
 
 from app.admin.services.common import commit
-from app.models import Institution, StudyLevel, Subject
-from app.schemas.setup import InstitutionFormInput, SetupInput, StudyLevelInput
+from app.models import Institution, ReferralCode, StudyLevel, Subject
+from app.schemas.setup import (
+    InstitutionFormInput,
+    ReferralCodeInput,
+    SetupInput,
+    StudyLevelInput,
+)
 from app.services.institutions import generate_unique_slug
 from app.services.storage import delete_image, store_image
 
@@ -35,6 +40,14 @@ RESOURCES = (
         InstitutionFormInput,
     ),
     SetupResource("subjects", "subjects", "Subjects", "subject", Subject, SetupInput),
+    SetupResource(
+        "referral_codes",
+        "referral-codes",
+        "Referral Codes",
+        "referral code",
+        ReferralCode,
+        ReferralCodeInput,
+    ),
 )
 
 
@@ -81,6 +94,8 @@ async def delete_setup_record(db, resource, record, *, storage=None):
 
 
 def option_label(record):
+    if isinstance(record, ReferralCode):
+        return record.code
     short_name = getattr(record, "short_name", None)
     return f"{record.name} ({short_name})" if short_name else record.name
 
@@ -91,11 +106,14 @@ async def search_options(db, resource, query, page):
     if model is Institution:
         filters.append(Institution.is_verified.is_(True))
     if query:
-        terms = [model.name.icontains(query, autoescape=True)]
-        if model is Institution:
-            terms.append(model.short_name.icontains(query, autoescape=True))
-        elif model is StudyLevel:
-            terms.append(model.code.icontains(query, autoescape=True))
+        if model is ReferralCode:
+            terms = [ReferralCode.code.icontains(query, autoescape=True)]
+        else:
+            terms = [model.name.icontains(query, autoescape=True)]
+            if model is Institution:
+                terms.append(model.short_name.icontains(query, autoescape=True))
+            elif model is StudyLevel:
+                terms.append(model.code.icontains(query, autoescape=True))
         filters.append(or_(*terms))
 
     order = (
@@ -103,6 +121,8 @@ async def search_options(db, resource, query, page):
         if model is Institution
         else (StudyLevel.sort_order.asc(), StudyLevel.name.asc(), StudyLevel.id.asc())
         if model is StudyLevel
+        else (ReferralCode.code.asc(), ReferralCode.id.asc())
+        if model is ReferralCode
         else (model.name.asc(), model.id.asc())
     )
     rows = (

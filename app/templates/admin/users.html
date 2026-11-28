@@ -64,13 +64,29 @@
                 </div>
               </td>
               <td>
-                <span class="badge {% if user.is_active and user.status.value == 'active' %}badge-green{% else %}badge-amber{% endif %}">
-                  {{ user.status.value if user.is_active else 'inactive' }}
-                </span>
+                <div class="badge-list">
+                  <span class="badge {% if user.is_active and user.status.value == 'active' %}badge-green{% else %}badge-amber{% endif %}">
+                    {{ user.status.value if user.is_active else 'inactive' }}
+                  </span>
+                  {% if not user.is_verified %}
+                    <span class="badge badge-amber">OTP unverified</span>
+                  {% endif %}
+                  {% if user.is_profile_approved %}
+                    <span class="badge badge-green">Profile approved</span>
+                  {% endif %}
+                </div>
               </td>
               <td class="text-muted nowrap">{{ user.created_at.strftime("%d %b %Y") }}</td>
               <td>
                 <div class="row-actions">
+                  {% if can(admin_user, "profiles:update", user) and user.is_verified and not user.is_profile_approved and user.profile %}
+                    <form method="post"
+                          action="{{ url_for('admin_user_approve_profile', user_id=user.id) }}">
+                      {{ csrf() }}
+                      <button class="button button-primary button-small"
+                              type="submit">Approve</button>
+                    </form>
+                  {% endif %}
                   {% if can(admin_user, "profiles:update", user) and (user.profile or is_super_admin(admin_user)) %}
                     <a class="button button-ghost button-small"
                        href="{{ url_for('admin_user_profile', user_id=user.id) }}">Profile</a>

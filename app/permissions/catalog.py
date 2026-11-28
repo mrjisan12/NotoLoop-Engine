@@ -20,6 +20,7 @@ RESOURCE_MODULES = {
     "institutions": "Institutions",
     "study_levels": "Study Levels",
     "subjects": "Subjects",
+    "referral_codes": "Referral Codes",
 }
 
 

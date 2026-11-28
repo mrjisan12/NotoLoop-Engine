@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.security import hash_password
 from app.db.session import AsyncSessionLocal, engine
-from app.models import Permission, Role, User
+from app.models import Permission, ReferralCode, Role, User
 from app.permissions.catalog import (
     RESOURCE_MODULES,
     PermissionDefinition,
@@ -14,7 +14,7 @@ from app.permissions.catalog import (
     sync_permissions,
 )
 from app.repositories.users import user_query
-from app.schemas.auth import SignupInput
+from app.schemas.admin import AdminUserInput
 from app.services.academic_catalog import seed_academic_catalog
 
 MODERATOR_PERMISSIONS = {
@@ -86,20 +86,33 @@ async def seed_initial_data(db: AsyncSession, app=None) -> User:
     else:
         if settings.SUPER_ADMIN_PASSWORD is None:
             raise ValueError("Set SUPER_ADMIN_PASSWORD in .env before creating the initial account")
-        payload = SignupInput(
+        payload = AdminUserInput(
             full_name="Super Administrator",
             username=username,
             email=email,
             password=settings.SUPER_ADMIN_PASSWORD.get_secret_value(),
+            role_ids=[roles["super_admin"].id],
         )
         admin = User(
             full_name=payload.full_name,
             username=payload.username,
             email=str(payload.email),
             password=await hash_password(payload.password),
+            is_verified=True,
             roles=[roles["super_admin"]],
         )
         db.add(admin)
+        await db.flush()
+    if not await db.scalar(select(ReferralCode).where(ReferralCode.code == "NOTO50")):
+        db.add(
+            ReferralCode(
+                code="NOTO50",
+                description="Default NotoLoop launch referral code",
+                bonus_amount=50,
+                is_active=True,
+                created_by_user_id=admin.id,
+            )
+        )
     await seed_academic_catalog(db)
     await db.commit()
     return admin
