@@ -6,6 +6,7 @@ import pytest
 from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
 
+from app.core.config import settings
 from app.core.security import hash_password, verify_password
 from app.models import Permission, Role, User, UserStatus
 from app.permissions.dependencies import require_permission
@@ -59,6 +60,7 @@ async def student(context, username="student_one"):
             "email": f"{username}@example.com",
             "password": "Student-password-123",
         },
+        headers={"X-API-Token": settings.API_TOKEN.get_secret_value()},
     )
     assert response.status_code == 201, response.text
     return response.json()["data"]
@@ -370,7 +372,7 @@ async def test_profile_edit_cannot_reassign_ownership(auth_app):
     result = await post(
         auth_app,
         f"/admin/users/{record['id']}/profile",
-        {"study_level": "postgraduate", "academic_year": "2027"},
+        {"study_level": "university", "academic_year": "2027"},
     )
     assert result.status_code == 303, result.text
     forged = await post(
@@ -380,7 +382,7 @@ async def test_profile_edit_cannot_reassign_ownership(auth_app):
     async with auth_app.factory() as db:
         user = await get_user(db, record["id"])
         assert user.profile.user_id == record["id"]
-        assert user.profile.study_level == "postgraduate"
+        assert user.profile.study_level == "university"
 
 
 async def test_search_pagination_and_html_escaping(auth_app):

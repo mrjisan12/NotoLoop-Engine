@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     DATABASE_URL: SecretStr
     SECRET_KEY: SecretStr = Field(min_length=32)
     ADMIN_SESSION_SECRET: SecretStr = Field(min_length=32)
+    API_TOKEN: SecretStr = Field(default=SecretStr("1234"), min_length=1)
+    CORS_ORIGINS: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
     ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=30, ge=1, le=1440)
     ADMIN_SESSION_MAX_AGE: int = Field(default=28800, ge=60)
     SESSION_COOKIE_SECURE: bool = False

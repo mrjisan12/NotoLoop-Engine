@@ -7,7 +7,7 @@
     <div>
       <span class="eyebrow">SETUP</span>
       <h1>{{ title|capitalize }}<span class="heading-dot">.</span></h1>
-      <p>Active records are available in profile dropdowns.</p>
+      <p>Active and verified records are available in signup and profile dropdowns.</p>
     </div>
   </div>
   <form method="post"
@@ -17,16 +17,42 @@
     {{ csrf() }}
     {{ error_summary() }}
     <div class="form-grid">
-      {{ field('name', 'Name', required=true, maxlength=200 if resource.key == 'universities' else 150) }}
-      {% if resource.key == "universities" %}{{ field('acronym', 'Acronym', maxlength=30, placeholder='e.g. DU') }}{% endif %}
-      {% if resource.key == "universities" %}
+      {% if resource.key == "study_levels" %}
+        {{ field('code', 'Code', required=true, maxlength=30, placeholder='e.g. university') }}
+      {% elif resource.key == "institutions" %}
+        <div class="field">
+          <label for="study_level_id">Study level <span class="required">*</span></label>
+          <select id="study_level_id" name="study_level_id" required>
+            <option value="">Select study level</option>
+            {% for level in study_levels %}
+              <option value="{{ level.id }}"
+                      {% if (values.get('study_level_id')|string) == (level.id|string) %}selected{% endif %}>
+                {{ level.name }} ({{ level.code }})
+              </option>
+            {% endfor %}
+          </select>
+          {% if errors.get("study_level_id") %}
+            <small class="field-error">{{ errors['study_level_id'] }}</small>
+          {% endif %}
+        </div>
+      {% endif %}
+      {{ field('name', 'Name', required=true, maxlength=200 if resource.key == 'institutions' else 150) }}
+      {% if resource.key == "study_levels" %}
+        {{ field('subtitle', 'Subtitle', maxlength=200, placeholder='e.g. Undergraduate, Graduate & Masters') }}
+        {{ field('badge', 'Badge', maxlength=80, placeholder='e.g. Higher Ed') }}
+        {{ field('sort_order', 'Sort order', type='number', placeholder='0') }}
+      {% elif resource.key == "institutions" %}
+        {{ field('short_name', 'Short name', maxlength=50, placeholder='e.g. NSU') }}
+        {{ field('slug', 'Slug', maxlength=80, placeholder='Auto-generated if empty') }}
+        {{ field('category', 'Category', maxlength=100, placeholder='e.g. Private University') }}
+        {{ field('location', 'Location', maxlength=150, placeholder='e.g. Bashundhara, Dhaka') }}
         <div class="field full-width">
           <label for="logo">Logo</label>
           <div class="profile-photo-field">
             <div class="profile-photo-preview">
               <img data-photo-preview
                    {% if logo_url %}src="{{ logo_url }}"{% else %}hidden{% endif %}
-                   alt="University logo preview"
+                   alt="Institution logo preview"
                    width="88"
                    height="88">
               <span data-photo-placeholder
@@ -45,13 +71,34 @@
         </div>
       {% endif %}
     </div>
-    <label class="checkbox-line"><input type="checkbox"
-       name="is_active"
-       value="1"
-       {% if values.get('is_active') %}checked{% endif %}><span>Active<small>Inactive records are hidden from dropdown search results.</small></span></label>
+    {% if resource.key == "institutions" %}
+      <label class="checkbox-line">
+        <input type="checkbox"
+               name="is_popular"
+               value="1"
+               {% if values.get('is_popular') %}checked{% endif %}>
+        <span>Popular<small>Popular institutions appear at the top of dropdown search results.</small></span>
+      </label>
+      <label class="checkbox-line">
+        <input type="checkbox"
+               name="is_verified"
+               value="1"
+               {% if values.get('is_verified') %}checked{% endif %}>
+        <span>Verified<small>Unverified student suggestions stay hidden until approved.</small></span>
+      </label>
+    {% endif %}
+    <label class="checkbox-line">
+      <input type="checkbox"
+             name="is_active"
+             value="1"
+             {% if values.get('is_active') %}checked{% endif %}>
+      <span>Active<small>Inactive records are hidden from dropdown search results.</small></span>
+    </label>
     <div class="form-actions">
       <a class="button button-secondary"
-         href="{{ url_for('admin_' ~ resource.key) }}">Cancel</a><button class="button button-primary" type="submit">{{ icon("check") }} Save {{ resource.singular }}</button>
+         href="{{ url_for('admin_' ~ resource.key) }}">Cancel</a>
+      <button class="button button-primary"
+              type="submit">{{ icon("check") }} Save {{ resource.singular }}</button>
     </div>
   </form>
 {% endblock %}

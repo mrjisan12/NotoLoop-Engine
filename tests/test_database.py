@@ -17,12 +17,15 @@ def application():
     return create_application()
 
 
+API_HEADERS = {"X-API-Token": settings.API_TOKEN.get_secret_value()}
+
+
 def test_database_health_runs_read_only_query(application):
     db = MagicMock(spec=AsyncSession)
     application.dependency_overrides[get_db] = lambda: db
 
     with TestClient(application) as client:
-        result = client.get(f"{settings.API_V1_STR}/health/db")
+        result = client.get(f"{settings.API_V1_STR}/health/db", headers=API_HEADERS)
 
     assert result.status_code == 200
     assert result.json() == {
@@ -49,7 +52,7 @@ def test_unavailable_database_returns_503_without_driver_details(application, er
     application.dependency_overrides[get_db] = lambda: db
 
     with TestClient(application) as client:
-        result = client.get(f"{settings.API_V1_STR}/health/db")
+        result = client.get(f"{settings.API_V1_STR}/health/db", headers=API_HEADERS)
 
     assert result.status_code == 503
     assert result.json() == {
@@ -69,7 +72,7 @@ def test_liveness_does_not_require_a_database(application):
     application.dependency_overrides[get_db] = unavailable_db
 
     with TestClient(application) as client:
-        result = client.get(f"{settings.API_V1_STR}/health")
+        result = client.get(f"{settings.API_V1_STR}/health", headers=API_HEADERS)
 
     assert result.status_code == 200
 

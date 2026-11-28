@@ -107,7 +107,7 @@ async def test_file_size_limit_is_enforced(auth_app, monkeypatch):
 async def test_invalid_profile_choices_do_not_leave_uploaded_files(auth_app):
     record = await student(auth_app)
     await login(auth_app)
-    response = await upload(auth_app, record["id"], image_bytes(), data={"university_id": "999999"})
+    response = await upload(auth_app, record["id"], image_bytes(), data={"institution_id": "999999"})
     assert response.status_code == 422
     assert list((auth_app.app.state.file_storage.root / "profile_photo").iterdir()) == []
 

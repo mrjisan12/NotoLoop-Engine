@@ -15,6 +15,7 @@ from app.permissions.catalog import (
 )
 from app.repositories.users import user_query
 from app.schemas.auth import SignupInput
+from app.services.academic_catalog import seed_academic_catalog
 
 MODERATOR_PERMISSIONS = {
     "users:read",
@@ -99,6 +100,7 @@ async def seed_initial_data(db: AsyncSession, app=None) -> User:
             roles=[roles["super_admin"]],
         )
         db.add(admin)
+    await seed_academic_catalog(db)
     await db.commit()
     return admin
 

@@ -19,14 +19,20 @@ SIGNUP = {
 }
 
 
+API_HEADERS = {"X-API-Token": settings.API_TOKEN.get_secret_value()}
+
+
 async def register(context, **overrides):
-    return await context.client.post("/api/v1/auth/signup", json=SIGNUP | overrides)
+    return await context.client.post(
+        "/api/v1/auth/signup", json=SIGNUP | overrides, headers=API_HEADERS
+    )
 
 
 async def student_login(context, **overrides):
     return await context.client.post(
         "/api/v1/auth/login",
         json={"identifier": SIGNUP["username"], "password": SIGNUP["password"]} | overrides,
+        headers=API_HEADERS,
     )
 
 
@@ -60,13 +66,13 @@ async def test_signup_login_and_authenticated_student(auth_app):
         auth_app,
         username="Student_ONE",
         email="STUDENT@example.com",
-        profile={"study_level": "undergraduate", "academic_year": "2026"},
+        profile={"study_level": "university", "academic_year": "2026"},
     )
     assert result.status_code == 201, result.text
     data = result.json()["data"]
     assert data["roles"] == ["student"]
     assert data["username"] == "student_one"
-    assert data["profile"]["study_level"] == "undergraduate"
+    assert data["profile"]["study_level"] == "university"
     assert "password" not in data
     assert data["email_verified_at"] is None
     async with auth_app.factory() as db:
@@ -78,7 +84,9 @@ async def test_signup_login_and_authenticated_student(auth_app):
     assert login.status_code == 200, login.text
     assert login.headers["cache-control"] == "no-store"
     token = login.json()["data"]["access_token"]
-    me = await auth_app.client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"})
+    me = await auth_app.client.get(
+        "/api/v1/auth/me", headers={"Authorization": f"Bearer {token}", **API_HEADERS}
+    )
     assert me.status_code == 200
     assert me.json()["data"]["id"] == data["id"]
 
@@ -121,7 +129,7 @@ async def test_student_and_admin_logins_are_separate(auth_app):
         await student_login(auth_app, identifier="admin", password="Local-test-admin-123")
     ).status_code == 401
     assert (await student_login(auth_app, password="wrong-password")).status_code == 401
-    assert (await auth_app.client.get("/api/v1/auth/me")).status_code == 401
+    assert (await auth_app.client.get("/api/v1/auth/me", headers=API_HEADERS)).status_code == 401
 
 
 @pytest.mark.parametrize("change", ["suspend", "role", "password", "inactive-role"])
@@ -141,7 +149,7 @@ async def test_account_changes_revoke_existing_student_tokens(auth_app, change):
             user.roles[0].is_active = False
         await db.commit()
     result = await auth_app.client.get(
-        "/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"}
+        "/api/v1/auth/me", headers={"Authorization": f"Bearer {token}", **API_HEADERS}
     )
     assert result.status_code == 401
 
@@ -162,7 +170,7 @@ async def test_invalid_tokens_are_rejected(auth_app, tamper):
     )
     changed = jwt.encode(payload, secret, algorithm="HS256")
     result = await auth_app.client.get(
-        "/api/v1/auth/me", headers={"Authorization": f"Bearer {changed}"}
+        "/api/v1/auth/me", headers={"Authorization": f"Bearer {changed}", **API_HEADERS}
     )
     assert result.status_code == 401
 
@@ -188,7 +196,7 @@ async def test_seeder_is_idempotent_and_does_not_reset_password(auth_app):
         assert user.password == original
         assert await db.scalar(select(func.count()).select_from(User)) == 1
         assert await db.scalar(select(func.count()).select_from(Role)) == 3
-        assert await db.scalar(select(func.count()).select_from(Permission)) == 31
+        assert await db.scalar(select(func.count()).select_from(Permission)) == 32
 
 
 async def test_authentication_attempts_are_limited(auth_app, monkeypatch):

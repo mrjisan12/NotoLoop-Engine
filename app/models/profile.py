@@ -16,8 +16,8 @@ class UserProfile(TimestampMixin, Base):
     study_level_id: Mapped[int | None] = mapped_column(
         BIGINT, ForeignKey("study_levels.id", ondelete="RESTRICT")
     )
-    university_id: Mapped[int | None] = mapped_column(
-        BIGINT, ForeignKey("universities.id", ondelete="RESTRICT")
+    institution_id: Mapped[int | None] = mapped_column(
+        BIGINT, ForeignKey("institutions.id", ondelete="RESTRICT")
     )
     subject_id: Mapped[int | None] = mapped_column(
         BIGINT, ForeignKey("subjects.id", ondelete="RESTRICT")
@@ -27,13 +27,21 @@ class UserProfile(TimestampMixin, Base):
     bio: Mapped[str | None] = mapped_column(Text)
     user: Mapped[User] = relationship(back_populates="profile", lazy="selectin")  # noqa: F821
     level: Mapped[StudyLevel | None] = relationship(lazy="selectin")  # noqa: F821
-    university: Mapped[University | None] = relationship(lazy="selectin")  # noqa: F821
+    institution: Mapped[Institution | None] = relationship(lazy="selectin")  # noqa: F821
     subject: Mapped[Subject | None] = relationship(lazy="selectin")  # noqa: F821
 
     @property
     def study_level(self) -> str | None:
-        """Compatibility label for clients using the original student API."""
-        return self.level.name.lower().replace(" ", "_") if self.level else None
+        """Study level code matching frontend StudyLevel values (e.g. university, olevel)."""
+        return self.level.code if self.level else None
+
+    @property
+    def institution_slug(self) -> str | None:
+        return self.institution.slug if self.institution else None
+
+    @property
+    def institution_name(self) -> str | None:
+        return self.institution.name if self.institution else None
 
     def __str__(self) -> str:
         return f"Profile #{self.id}"

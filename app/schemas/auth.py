@@ -1,5 +1,4 @@
 from datetime import datetime
-from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
@@ -11,13 +10,28 @@ class ProfileInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     study_level_id: int | None = Field(default=None, gt=0)
-    study_level: Literal["undergraduate", "postgraduate", "high_school", "other"] | None = Field(
-        default=None, deprecated=True, description="Legacy value; use study_level_id instead."
+    study_level: str | None = Field(
+        default=None,
+        max_length=30,
+        description="Study level code (e.g. university, olevel, alevel, college, school).",
     )
-    university_id: int | None = Field(default=None, gt=0)
+    institution_id: int | None = Field(default=None, gt=0)
+    institution_slug: str | None = Field(
+        default=None,
+        max_length=80,
+        description="Institution slug (e.g. nsu, brac, mastermind_o).",
+    )
     subject_id: int | None = Field(default=None, gt=0)
     academic_year: str | None = Field(default=None, max_length=50)
     bio: str | None = Field(default=None, max_length=10000)
+
+    @field_validator("study_level", "institution_slug", mode="before")
+    @classmethod
+    def normalize_code(cls, value):
+        if isinstance(value, str):
+            cleaned = value.strip().lower()
+            return cleaned or None
+        return value
 
 
 class SignupInput(BaseModel):
@@ -56,13 +70,20 @@ class LoginInput(BaseModel):
     password: str = Field(min_length=1, max_length=72)
 
 
-class ProfileRead(ProfileInput):
+class ProfileRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    study_level: str | None = None
-    profile_photo: str | None = None
     id: int
     user_id: int
+    study_level_id: int | None = None
+    study_level: str | None = None
+    institution_id: int | None = None
+    institution_slug: str | None = None
+    institution_name: str | None = None
+    subject_id: int | None = None
+    profile_photo: str | None = None
+    academic_year: str | None = None
+    bio: str | None = None
 
 
 class UserRead(BaseModel):

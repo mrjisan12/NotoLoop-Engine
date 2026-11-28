@@ -28,9 +28,13 @@ async def commit(db, message="A record with these details already exists"):
         raise HTTPException(409, message) from None
 
 
-async def list_page(db, model, search_columns, query, page, *, statement=None):
+async def list_page(
+    db, model, search_columns, query, page, *, statement=None, extra_filters=()
+):
     """Apply consistent search and pagination, retaining any eager-loading options."""
-    filters = [or_(*(column.ilike(f"%{query}%") for column in search_columns))] if query else []
+    filters = list(extra_filters)
+    if query:
+        filters.append(or_(*(column.ilike(f"%{query}%") for column in search_columns)))
     count = await db.scalar(select(func.count()).select_from(model).where(*filters))
     if statement is None:
         statement = select(model)

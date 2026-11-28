@@ -17,7 +17,12 @@ def application():
 
 def test_health(application):
     with TestClient(application) as client:
-        result = client.get(f"{settings.API_V1_STR}/health")
+        missing = client.get(f"{settings.API_V1_STR}/health")
+        assert missing.status_code == 401
+        result = client.get(
+            f"{settings.API_V1_STR}/health",
+            headers={"X-API-Token": settings.API_TOKEN.get_secret_value()},
+        )
     assert result.status_code == 200
     assert result.json() == {
         "success": True,

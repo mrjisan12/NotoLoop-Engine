@@ -17,6 +17,9 @@ RESOURCE_MODULES = {
     "roles": "Role Management",
     "permissions": "Permission Management",
     "profiles": "Student Profiles",
+    "institutions": "Institutions",
+    "study_levels": "Study Levels",
+    "subjects": "Subjects",
 }
 
 

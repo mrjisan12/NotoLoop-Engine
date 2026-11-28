@@ -38,12 +38,12 @@
         </a>
       {% endif %}
     {% endfor %}
-    {% set setup_items = [('study_levels', 'Study Levels'), ('universities', 'Universities'), ('subjects', 'Subjects')] %}
-    {% if can(admin_user, "study_levels:read") or can(admin_user, "universities:read") or can(admin_user, "subjects:read") %}
+    {% set setup_items = [('study_levels', 'Study Levels'), ('institutions', 'Institutions'), ('subjects', 'Subjects')] %}
+    {% if can(admin_user, "study_levels:read") or can(admin_user, "institutions:read") or can(admin_user, "subjects:read") %}
       <details class="nav-group"
-               data-current="{{ 'true' if active_page in ['study_levels', 'universities', 'subjects'] else 'false' }}"
-               {% if active_page in ['study_levels', 'universities', 'subjects'] %}open{% endif %}>
-        <summary class="nav-link nav-parent {% if active_page in ['study_levels', 'universities', 'subjects'] %}is-current{% endif %}"
+               data-current="{{ 'true' if active_page in ['study_levels', 'institutions', 'subjects'] else 'false' }}"
+               {% if active_page in ['study_levels', 'institutions', 'subjects'] %}open{% endif %}>
+        <summary class="nav-link nav-parent {% if active_page in ['study_levels', 'institutions', 'subjects'] %}is-current{% endif %}"
                  title="Setup"
                  aria-label="Setup"><span class="nav-icon">{{ icon("settings") }}</span><span class="nav-link-text">Setup</span><span class="nav-caret" aria-hidden="true">{{ icon("chevron") }}</span></summary>
         <div class="nav-children">
@@ -59,7 +59,8 @@
     {% endif %}
   </nav>
   <div class="sidebar-bottom">
-    <div class="sidebar-account" title="{{ admin_user.full_name }} (@{{ admin_user.username }})">
+    <div class="sidebar-account"
+         title="{{ admin_user.full_name }} (@{{ admin_user.username }})">
       <span class="avatar">{{ admin_user.full_name[:1]|upper }}</span>
       <div class="sidebar-account-copy">
         <strong title="{{ admin_user.full_name }}">{{ admin_user.full_name }}</strong>
