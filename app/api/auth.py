@@ -41,3 +41,18 @@ async def get_current_student(
 
 
 CurrentStudent = Annotated[User, Depends(get_current_student)]
+
+
+async def get_optional_student(
+    db: DBSession,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+) -> User | None:
+    if credentials is None:
+        return None
+    try:
+        return await get_current_student(db, credentials)
+    except HTTPException:
+        return None
+
+
+OptionalStudent = Annotated[User | None, Depends(get_optional_student)]

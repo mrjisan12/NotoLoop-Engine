@@ -155,6 +155,7 @@ async def profile_choice_context(db, values):
                 "resource": resource.key,
                 "selected_label": option_label(record) if record else "",
                 "inactive": record is not None and not record.is_active,
+                "unverified": record is not None and getattr(record, "is_verified", True) is False,
             }
         )
     return {"choices": choices}

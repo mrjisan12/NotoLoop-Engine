@@ -54,7 +54,7 @@ def create_application(
     )
     app.state.email_sender = email_sender if email_sender is not None else SMTPEmailSender()
     if isinstance(app.state.file_storage, LocalStorage):
-        for folder in ("profile_photo", "logo"):
+        for folder in ("profile_photo", "logo", "store_banner"):
             directory = app.state.file_storage.root / folder
             directory.mkdir(parents=True, exist_ok=True)
             app.mount(

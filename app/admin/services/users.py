@@ -8,7 +8,13 @@ from app.core.security import hash_password
 from app.models import Role, User, UserProfile, UserStatus
 from app.permissions.policies import can_admin, is_super_admin
 from app.repositories.users import user_query
-from app.services.profile_photos import delete_profile_photo, store_profile_photo
+from app.services.email import send_profile_approved_email, send_profile_rejected_email
+from app.services.profile_photos import (
+    delete_profile_photo,
+    delete_store_banner,
+    store_profile_photo,
+    store_store_banner,
+)
 from app.services.profiles import validated_profile_values
 
 
@@ -85,15 +91,17 @@ async def delete_user(db, actor, user):
     await commit(db)
 
 
-async def save_profile(db, actor, user, payload, *, photo=None, storage=None):
+async def save_profile(db, actor, user, payload, *, photo=None, banner=None, storage=None):
     authorize_target(actor, "profiles:update", user)
     values = await validated_profile_values(db, payload, user.profile)
     if user.profile is None:
         if not can_admin(actor, "profiles:create", user):
             raise HTTPException(403, "You do not have permission to create this profile")
     old_photo = user.profile.profile_photo if user.profile else None
+    old_banner = user.profile.store_banner if user.profile else None
     user_id = user.id
     new_photo = await store_profile_photo(storage, photo, user_id) if photo is not None else None
+    new_banner = await store_store_banner(storage, banner, user_id) if banner is not None else None
     try:
         if user.profile is None:
             user.profile = UserProfile()
@@ -101,22 +109,66 @@ async def save_profile(db, actor, user, payload, *, photo=None, storage=None):
             setattr(user.profile, name, value)
         if new_photo is not None:
             user.profile.profile_photo = new_photo
-        await commit(db, "Profile choices changed. Reload the form and try again.")
+        if new_banner is not None:
+            user.profile.store_banner = new_banner
+        await commit(db, "Profile choices or store handle conflict. Check values and try again.")
     except BaseException:
         if new_photo:
             await delete_profile_photo(storage, new_photo, user_id)
+        if new_banner:
+            await delete_store_banner(storage, new_banner, user_id)
         raise
     if new_photo and old_photo != new_photo:
         await delete_profile_photo(storage, old_photo, user_id)
+    if new_banner and old_banner != new_banner:
+        await delete_store_banner(storage, old_banner, user_id)
 
 
-async def approve_user_profile(db, actor, user):
+async def approve_user_profile(db, actor, user, *, email_sender=None):
     authorize_target(actor, "profiles:update", user)
     user.is_profile_approved = True
     user.profile_approval_status = "approved"
     user.profile_approved_at = datetime.now(UTC)
     user.profile_rejection_reason = None
+    store_name = None
     if user.profile is not None and user.profile.store_name:
         user.profile.has_store = True
         user.profile.is_store_verified = True
+        store_name = user.profile.store_name
     await commit(db)
+    if email_sender is not None:
+        try:
+            await send_profile_approved_email(
+                email_sender,
+                to_email=user.email,
+                full_name=user.full_name,
+                store_name=store_name,
+            )
+            return True
+        except HTTPException:
+            return False
+    return True
+
+
+async def reject_user_profile(db, actor, user, reason: str | None = None, *, email_sender=None):
+    authorize_target(actor, "profiles:update", user)
+    cleaned_reason = reason.strip() if reason and reason.strip() else None
+    user.is_profile_approved = False
+    user.profile_approval_status = "rejected"
+    user.profile_approved_at = None
+    user.profile_rejection_reason = cleaned_reason
+    if user.profile is not None:
+        user.profile.is_store_verified = False
+    await commit(db)
+    if email_sender is not None:
+        try:
+            await send_profile_rejected_email(
+                email_sender,
+                to_email=user.email,
+                full_name=user.full_name,
+                reason=cleaned_reason,
+            )
+            return True
+        except HTTPException:
+            return False
+    return True

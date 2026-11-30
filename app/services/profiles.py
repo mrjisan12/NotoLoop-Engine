@@ -6,7 +6,7 @@ from app.models import Institution, StudyLevel, Subject
 
 async def validated_profile_values(db, payload, current=None):
     """Validate choices on both admin forms and public student signup."""
-    values = payload.model_dump()
+    values = payload.model_dump(exclude_unset=True)
     level_code = values.pop("study_level", None)
     inst_slug = values.pop("institution_slug", None)
 
@@ -32,7 +32,7 @@ async def validated_profile_values(db, payload, current=None):
         ("institution_id", Institution, "institution"),
         ("subject_id", Subject, "subject"),
     ]:
-        selected_id = values[field]
+        selected_id = values.get(field)
         if selected_id is None:
             continue
         record = await db.get(model, selected_id)
@@ -40,14 +40,16 @@ async def validated_profile_values(db, payload, current=None):
         if record is None or (not record.is_active and not unchanged):
             raise HTTPException(422, f"Choose an active {label} from the available options")
         if model is Institution:
-            # Active custom institutions (is_verified=False) can be linked during signup
-            # and become visible in the public dropdown once approved by an admin.
             selected_institution = record
 
     if selected_institution is not None:
-        if values["study_level_id"] is None:
+        effective_level_id = values.get(
+            "study_level_id",
+            current.study_level_id if current is not None and "study_level_id" not in values else None,
+        )
+        if effective_level_id is None:
             values["study_level_id"] = selected_institution.study_level_id
-        elif selected_institution.study_level_id != values["study_level_id"]:
+        elif selected_institution.study_level_id != effective_level_id:
             raise HTTPException(
                 422, "Selected institution does not belong to the chosen study level"
             )

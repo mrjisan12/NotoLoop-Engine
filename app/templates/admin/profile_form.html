@@ -5,58 +5,297 @@
   <a class="back-link" href="{{ url_for('admin_users') }}">← Back to users</a>
   <div class="page-heading">
     <div>
-      <span class="eyebrow">STUDENT DETAILS</span>
+      <span class="eyebrow">STUDENT PROFILE &amp; APPROVAL</span>
       <h1>
-        {{ target.full_name }}
-        <span class="heading-dot">.</span>
+        {{ target.full_name }}<span class="heading-dot">.</span>
       </h1>
-      <p>Update this student's academic profile.</p>
+      <p>Review academic credentials, store identity, payout account, and profile completion before approving.</p>
+    </div>
+    <div class="badge-list">
+      <span class="badge {{ 'badge-green' if target.is_verified else 'badge-amber' }}">
+        {{ 'Email Verified' if target.is_verified else 'OTP Unverified' }}
+      </span>
+      <span class="badge {{ 'badge-green' if target.is_profile_approved else 'badge-amber' }}">
+        {{ 'Profile Approved' if target.is_profile_approved else target.profile_approval_status|replace('_', ' ')|title }}
+      </span>
+      <span class="badge {{ 'badge-green' if completion.is_store_public else 'badge-neutral' }}">
+        {{ 'Store Public' if completion.is_store_public else 'Store Hidden' }}
+      </span>
     </div>
   </div>
-  <form method="post"
-        enctype="multipart/form-data"
-        action="{{ url_for('admin_user_profile_submit', user_id=target.id) }}"
-        class="panel form-panel">
-    {{ csrf() }}
-    {{ error_summary() }}
-    <div class="form-grid">
-      {{ searchable_select(choices[0]) }}
-      {{ field('academic_year', 'Academic year', maxlength=50) }}
-      {{ searchable_select(choices[1]) }}
-      {{ searchable_select(choices[2]) }}
-      <div class="field full-width">
-        <label for="profile_photo">Profile Photo</label>
-        <div class="profile-photo-field">
-          <div class="profile-photo-preview">
-            <img data-photo-preview
-                 {% if profile_photo_url %}src="{{ profile_photo_url }}"{% else %}hidden{% endif %}
-                 alt="Profile photo preview"
-                 width="88"
-                 height="88">
-            <span data-photo-placeholder
-                  {% if profile_photo_url %}hidden{% endif %}>{{ icon("users") }}</span>
+  <div class="form-layout">
+    <form method="post"
+          enctype="multipart/form-data"
+          action="{{ url_for('admin_user_profile_submit', user_id=target.id) }}"
+          class="panel form-panel">
+      {{ csrf() }}
+      <input type="hidden" name="_profile_form" value="1">
+      {{ error_summary() }}
+      <div class="section-title">
+        <h2>Academic details</h2>
+        <p>Institution, department, student ID, and profile avatar.</p>
+      </div>
+      <div class="form-grid">
+        {{ searchable_select(choices[0]) }}
+        {{ searchable_select(choices[1]) }}
+        {{ searchable_select(choices[2]) }}
+        {{ field('department', 'Department / Major', maxlength=150, placeholder='e.g. Computer Science & Engineering') }}
+        {{ field('academic_year', 'Academic year', maxlength=50, placeholder='e.g. 3rd Year') }}
+        {{ field('student_id_number', 'Student ID number', maxlength=60, placeholder='e.g. 2023-1-60-112') }}
+        <div class="field full-width">
+          <label for="profile_photo">Profile Photo</label>
+          <div class="profile-photo-field">
+            <div class="profile-photo-preview">
+              <img data-photo-preview
+                   {% if profile_photo_url %}src="{{ profile_photo_url }}"{% else %}hidden{% endif %}
+                   alt="Profile photo preview"
+                   width="88"
+                   height="88">
+              <span data-photo-placeholder
+                    {% if profile_photo_url %}hidden{% endif %}>{{ icon("users") }}</span>
+            </div>
+            <div class="profile-photo-control">
+              <input id="profile_photo"
+                     type="file"
+                     name="profile_photo"
+                     accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                     data-photo-upload
+                     aria-describedby="profile_photo_help">
+              <small id="profile_photo_help">JPG, PNG or WebP, up to {{ photo_max_mb }} MB. Leave empty to keep the current photo.</small>
+            </div>
           </div>
-          <div class="profile-photo-control">
-            <input id="profile_photo"
-                   type="file"
-                   name="profile_photo"
-                   accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
-                   data-photo-upload
-                   aria-describedby="profile_photo_help">
-            <small id="profile_photo_help">JPG, PNG or WebP, up to {{ photo_max_mb }} MB. Leave empty to keep the current photo.</small>
+        </div>
+        <div class="field full-width">
+          <label for="bio">Bio</label>
+          <textarea name="bio"
+                    id="bio"
+                    rows="3"
+                    maxlength="10000">{{ values.get('bio') or '' }}</textarea>
+        </div>
+      </div>
+      <div class="section-title section-divider">
+        <h2>Store &amp; Creator Hub</h2>
+        <p>Public storefront identity shown when the profile is 100% complete and approved.</p>
+      </div>
+      <div class="form-grid">
+        {{ field('store_name', 'Store name', maxlength=150, placeholder="e.g. Sarah's Study Hub") }}
+        {{ field('store_slug', 'Store handle / slug', maxlength=60, placeholder='e.g. sarah_cse') }}
+        {{ field('store_tagline', 'Store tagline', maxlength=200, placeholder='e.g. Good Notes, Better Grades') }}
+        {{ field('focus_courses', 'Focus courses', maxlength=255, placeholder='e.g. CSE110, MAT120, PHY107') }}
+        <div class="field full-width">
+          <label for="store_bio">Store bio</label>
+          <textarea name="store_bio"
+                    id="store_bio"
+                    rows="3"
+                    maxlength="10000">{{ values.get('store_bio') or '' }}</textarea>
+        </div>
+        <div class="field full-width">
+          <label for="store_banner">Store Background / Banner Photo</label>
+          <div class="profile-photo-field">
+            <div class="profile-photo-preview">
+              <img data-photo-preview
+                   {% if store_banner_url %}src="{{ store_banner_url }}"{% else %}hidden{% endif %}
+                   alt="Store banner preview"
+                   width="88"
+                   height="88">
+              <span data-photo-placeholder
+                    {% if store_banner_url %}hidden{% endif %}>{{ icon("grid") }}</span>
+            </div>
+            <div class="profile-photo-control">
+              <input id="store_banner"
+                     type="file"
+                     name="store_banner"
+                     accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                     data-photo-upload
+                     aria-describedby="store_banner_help">
+              <small id="store_banner_help">JPG, PNG or WebP, up to {{ photo_max_mb }} MB. Leave empty to keep the current banner.</small>
+            </div>
           </div>
         </div>
       </div>
-      <div class="field full-width">
-        <label for="bio">Bio</label>
-        <textarea name="bio" id="bio" rows="5" maxlength="10000">
-{{ values.get('bio') or '' }}
-</textarea>
+      <label class="checkbox-line">
+        <input type="checkbox"
+               name="has_store"
+               value="1"
+               {% if values.get('has_store') %}checked{% endif %}>
+        <span>Store enabled<small>Marks this user as having an active creator storefront.</small></span>
+      </label>
+      <label class="checkbox-line">
+        <input type="checkbox"
+               name="is_store_verified"
+               value="1"
+               {% if values.get('is_store_verified') %}checked{% endif %}>
+        <span>Store verified badge<small>Shows the verified creator checkmark on their storefront.</small></span>
+      </label>
+      <div class="section-title section-divider">
+        <h2>Receiving Payment Account</h2>
+        <p>bKash, Nagad, or Bangladesh commercial bank payout details.</p>
       </div>
-    </div>
-    <div class="form-actions">
-      <a class="button button-secondary" href="{{ url_for('admin_users') }}">Cancel</a>
-      <button class="button button-primary">Save profile</button>
-    </div>
-  </form>
+      <div class="form-grid">
+        <div class="field">
+          <label for="payout_method">Payout method</label>
+          <select id="payout_method" name="payout_method">
+            <option value="">Not configured</option>
+            {% for method in payout_methods %}
+              <option value="{{ method }}"
+                      {% if values.get('payout_method') == method %}selected{% endif %}>{{ method }}</option>
+            {% endfor %}
+          </select>
+          {% if errors.get("payout_method") %}
+            <small class="field-error">{{ errors['payout_method'] }}</small>
+          {% endif %}
+        </div>
+        {{ field('payout_wallet', 'Mobile wallet (bKash / Nagad)', maxlength=30, placeholder='017XXXXXXXX') }}
+        {{ field('bank_account_name', 'Bank account name', maxlength=150) }}
+        {{ field('bank_account_number', 'Bank account number', maxlength=60) }}
+        {{ field('bank_name', 'Bank name', maxlength=120) }}
+        {{ field('bank_district', 'Bank district', maxlength=100) }}
+        {{ field('bank_branch', 'Bank branch', maxlength=120) }}
+        {{ field('bank_phone', 'Bank phone number', maxlength=30) }}
+      </div>
+      <div class="section-title section-divider">
+        <h2>Location &amp; Social Links</h2>
+        <p>Optional contact address and external profile links.</p>
+      </div>
+      <div class="form-grid">
+        {{ field('city', 'City', maxlength=100) }}
+        {{ field('address', 'Address', maxlength=255) }}
+        {{ field('website_url', 'Website URL', maxlength=255) }}
+        {{ field('facebook_url', 'Facebook URL', maxlength=255) }}
+        {{ field('linkedin_url', 'LinkedIn URL', maxlength=255) }}
+      </div>
+      <div class="form-actions">
+        <a class="button button-secondary" href="{{ url_for('admin_users') }}">Back</a>
+        <button class="button button-primary"
+                type="submit">{{ icon("check") }} Save profile</button>
+      </div>
+    </form>
+    <aside class="panel form-panel form-aside">
+      <div class="section-title">
+        <span class="stat-icon">{{ icon("users") }}</span>
+        <h2>Account overview</h2>
+        <p>Identity, verification, referral, and wallet status.</p>
+      </div>
+      <dl class="detail-list">
+        <div>
+          <dt>Username</dt>
+          <dd>
+            <code>@{{ target.username }}</code>
+          </dd>
+        </div>
+        <div>
+          <dt>Email</dt>
+          <dd>
+            {{ target.email }}
+          </dd>
+        </div>
+        <div>
+          <dt>Phone</dt>
+          <dd>
+            {{ target.phone_no or '—' }}
+          </dd>
+        </div>
+        <div>
+          <dt>Account status</dt>
+          <dd>
+            {{ target.status.value|title }} ({{ 'Enabled' if target.is_active else 'Blocked' }})
+          </dd>
+        </div>
+        <div>
+          <dt>Email verified</dt>
+          <dd>
+            {{ target.email_verified_at.strftime("%d %b %Y %H:%M") if target.email_verified_at else 'Not verified' }}
+          </dd>
+        </div>
+        <div>
+          <dt>Own referral code</dt>
+          <dd>
+            <code>{{ target.referral_code or '—' }}</code>
+          </dd>
+        </div>
+        <div>
+          <dt>Signup referral</dt>
+          <dd>
+            <code>{{ target.signup_referral.code if target.signup_referral else '—' }}</code>
+          </dd>
+        </div>
+        <div>
+          <dt>Wallet balance</dt>
+          <dd>
+            ৳{{ target.profile.wallet_balance if target.profile else 0 }}
+          </dd>
+        </div>
+        <div>
+          <dt>Last login</dt>
+          <dd>
+            {{ target.last_login_at.strftime("%d %b %Y %H:%M") if target.last_login_at else 'Never' }}
+          </dd>
+        </div>
+      </dl>
+      <div class="section-title section-divider">
+        <span class="stat-icon">{{ icon("activity") }}</span>
+        <h2>Profile completion · {{ completion.percentage }}%</h2>
+        <p>{{ completion.completed_count }} of {{ completion.total_count }} sections completed.</p>
+      </div>
+      <div class="completion-bar"
+           aria-label="Profile completion {{ completion.percentage }}%">
+        <div class="completion-bar-fill"
+             style="width: {{ completion.percentage }}%"></div>
+      </div>
+      <ul class="checklist">
+        {% for item in completion.items %}
+          <li>
+            <div>
+              <strong>{{ item.title }}</strong>
+              <small>{{ item.description }}</small>
+            </div>
+            <span class="badge {{ 'badge-green' if item.completed else 'badge-amber' }}">
+              {{ 'Done' if item.completed else item.badge_text }}
+            </span>
+          </li>
+        {% endfor %}
+      </ul>
+      <div class="section-title section-divider">
+        <span class="stat-icon">{{ icon("shield") }}</span>
+        <h2>Approval decision</h2>
+        <p>
+          Current status:
+          <strong>{{ target.profile_approval_status|replace('_', ' ')|title }}</strong>
+          {% if target.profile_approved_at %}
+            ({{ target.profile_approved_at.strftime("%d %b %Y") }})
+          {% endif %}
+        </p>
+      </div>
+      {% if target.profile_rejection_reason %}
+        <div class="alert">
+          <strong>Previous note:</strong> {{ target.profile_rejection_reason }}
+        </div>
+      {% endif %}
+      <div class="approval-actions">
+        <form method="post"
+              action="{{ url_for('admin_user_approve_profile', user_id=target.id) }}">
+          {{ csrf() }}
+          <button class="button button-primary button-full" type="submit">
+            {{ icon("check") }} {{ 'Re-approve & Notify' if target.is_profile_approved else 'Approve Profile & Notify User' }}
+          </button>
+        </form>
+        <form method="post"
+              action="{{ url_for('admin_user_reject_profile', user_id=target.id) }}"
+              class="reject-form">
+          {{ csrf() }}
+          <div class="field">
+            <label for="reason">Rejection / feedback note</label>
+            <textarea id="reason"
+                      name="reason"
+                      rows="2"
+                      maxlength="500"
+                      placeholder="Explain what the student should update...">{{ target.profile_rejection_reason or '' }}</textarea>
+          </div>
+          <button class="button button-secondary button-full" type="submit">
+            Request Changes &amp; Email Student
+          </button>
+        </form>
+      </div>
+    </aside>
+  </div>
 {% endblock %}

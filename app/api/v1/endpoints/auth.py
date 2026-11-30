@@ -2,7 +2,7 @@ from fastapi import APIRouter, Body, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from app.api.auth import CurrentStudent
-from app.api.dependencies import DBSession, EmailService
+from app.api.dependencies import ApiStorage, DBSession, EmailService
 from app.core.config import settings
 from app.core.responses import response
 from app.core.security import auth_rate_limiter
@@ -69,13 +69,13 @@ def _clear_refresh_cookie(res: JSONResponse) -> None:
     )
 
 
-def _token_payload(user, access_token: str, refresh_token: str) -> LoginRead:
+def _token_payload(user, access_token: str, refresh_token: str, storage=None) -> LoginRead:
     return LoginRead(
         access_token=access_token,
         refresh_token=refresh_token,
         expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
         refresh_expires_in=settings.REFRESH_TOKEN_EXPIRE_DAYS * 86400,
-        user=public_user(user),
+        user=public_user(user, storage),
     )
 
 
@@ -85,6 +85,7 @@ async def signup(
     request: Request,
     db: DBSession,
     email_sender: EmailService,
+    storage: ApiStorage,
 ) -> JSONResponse:
     """Register a student with a valid referral code and send a 6-digit verification OTP."""
     auth_rate_limiter.check(request, "signup")
@@ -94,7 +95,7 @@ async def signup(
         otp_expires_in=settings.OTP_EXPIRE_MINUTES * 60,
         resend_cooldown_seconds=settings.OTP_RESEND_COOLDOWN_SECONDS,
         referral_bonus_amount=referral.bonus_amount,
-        user=public_user(user),
+        user=public_user(user, storage),
     )
     return response(
         True,
@@ -110,6 +111,7 @@ async def verify_otp(
     request: Request,
     db: DBSession,
     email_sender: EmailService,
+    storage: ApiStorage,
 ) -> JSONResponse:
     """Verify the 6-digit email OTP, activate the student account, and return JWT tokens."""
     auth_rate_limiter.check(request, "verify-otp")
@@ -118,7 +120,7 @@ async def verify_otp(
         True,
         "Email verified and registration completed",
         200,
-        _token_payload(user, access_token, refresh_token),
+        _token_payload(user, access_token, refresh_token, storage),
         headers={"Cache-Control": "no-store"},
     )
     _set_refresh_cookie(res, refresh_token)
@@ -139,7 +141,9 @@ async def resend_otp(
 
 
 @router.post("/login", response_model=ApiResponse[LoginRead])
-async def login(payload: LoginInput, request: Request, db: DBSession) -> JSONResponse:
+async def login(
+    payload: LoginInput, request: Request, db: DBSession, storage: ApiStorage
+) -> JSONResponse:
     """Authenticate a verified active student and issue access and refresh tokens."""
     auth_rate_limiter.check(request, "student-login")
     user, access_token, refresh_token = await login_student(
@@ -149,7 +153,7 @@ async def login(payload: LoginInput, request: Request, db: DBSession) -> JSONRes
         True,
         "Login successful",
         200,
-        _token_payload(user, access_token, refresh_token),
+        _token_payload(user, access_token, refresh_token, storage),
         headers={"Cache-Control": "no-store"},
     )
     _set_refresh_cookie(res, refresh_token, remember=payload.remember_me)
@@ -160,6 +164,7 @@ async def login(payload: LoginInput, request: Request, db: DBSession) -> JSONRes
 async def refresh(
     request: Request,
     db: DBSession,
+    storage: ApiStorage,
     payload: RefreshTokenInput | None = Body(default=None),
 ) -> JSONResponse:
     """Rotate refresh token and issue a fresh access + refresh token pair."""
@@ -173,7 +178,7 @@ async def refresh(
         True,
         "Token refreshed",
         200,
-        _token_payload(user, access_token, new_refresh),
+        _token_payload(user, access_token, new_refresh, storage),
         headers={"Cache-Control": "no-store"},
     )
     _set_refresh_cookie(res, new_refresh)
@@ -231,8 +236,12 @@ async def reset_password(
 
 
 @router.get("/me", response_model=ApiResponse[UserRead])
-async def me(user: CurrentStudent) -> JSONResponse:
+async def me(user: CurrentStudent, storage: ApiStorage) -> JSONResponse:
     """Return the current authenticated student and profile completion state."""
     return response(
-        True, "Authenticated student", 200, public_user(user), headers={"Cache-Control": "no-store"}
+        True,
+        "Authenticated student",
+        200,
+        public_user(user, storage),
+        headers={"Cache-Control": "no-store"},
     )

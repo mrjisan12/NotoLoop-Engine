@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import select
 from starlette.datastructures import UploadFile
 
-from app.admin.dependencies import AdminDB, CurrentAdmin, Storage
+from app.admin.dependencies import AdminDB, AdminEmailSender, CurrentAdmin, Storage
 from app.admin.forms import form_values, validate_form
 from app.admin.services.common import find_or_404
 from app.admin.services.setup import profile_choice_context
@@ -11,6 +11,7 @@ from app.admin.services.users import (
     authorize_target,
     delete_user,
     list_users,
+    reject_user_profile,
     save_profile,
     save_user,
 )
@@ -19,8 +20,8 @@ from app.core.config import settings
 from app.models import Role, User, UserStatus
 from app.permissions.dependencies import require_permission
 from app.permissions.policies import can_admin, is_super_admin
-from app.schemas.admin import AdminUserInput
-from app.schemas.auth import ProfileInput
+from app.schemas.admin import AdminProfileInput, AdminUserInput
+from app.services.profile_completion import compute_profile_completion
 
 router = APIRouter(prefix="/users")
 
@@ -151,7 +152,10 @@ async def profile_form(request, db, storage, user, values, *, errors=None, statu
         active_page="users",
         target=user,
         values=values,
+        completion=compute_profile_completion(user),
+        payout_methods=("bKash", "Nagad", "Bank Account"),
         profile_photo_url=storage.url(user.profile.profile_photo if user.profile else None),
+        store_banner_url=storage.url(user.profile.store_banner if user.profile else None),
         photo_max_mb=f"{settings.PROFILE_PHOTO_MAX_BYTES / (1024 * 1024):g}",
         **await profile_choice_context(db, values),
         errors=errors or {},
@@ -172,7 +176,7 @@ async def profile_page(
     if user.profile is None and not can_admin(actor, "profiles:create", user):
         raise HTTPException(403, "You do not have permission to create this profile")
     values = (
-        {name: getattr(user.profile, name) for name in ProfileInput.model_fields}
+        {name: getattr(user.profile, name) for name in AdminProfileInput.model_fields}
         if user.profile
         else {}
     )
@@ -189,20 +193,41 @@ async def profile_submit(
 ):
     user = await find_or_404(db, User, user_id)
     authorize_target(actor, "profiles:update", user)
-    values = await form_values(request, nullable=tuple(ProfileInput.model_fields))
+    raw_form = await request.form()
+    is_full_form = "_profile_form" in raw_form
+    checkbox_fields = ("has_store", "is_store_verified") if is_full_form else ()
+    nullable_fields = tuple(
+        field for field in AdminProfileInput.model_fields if field not in {"has_store", "is_store_verified"}
+    )
+    values = await form_values(request, checkboxes=checkbox_fields, nullable=nullable_fields)
+    values.pop("_profile_form", None)
     photo = values.pop("profile_photo", None)
     if photo == "":
         photo = None
-    payload, errors = validate_form(ProfileInput, values)
+    banner = values.pop("store_banner", None)
+    if banner == "":
+        banner = None
+    payload, errors = validate_form(AdminProfileInput, values)
     if photo is not None and not isinstance(photo, UploadFile):
         errors["profile_photo"] = "Choose an image file using the Profile Photo input."
+    if banner is not None and not isinstance(banner, UploadFile):
+        errors["store_banner"] = "Choose an image file using the Store Banner input."
     status = 422
     try:
         if not errors:
             try:
-                upload = photo if isinstance(photo, UploadFile) and photo.filename else None
-                await save_profile(db, actor, user, payload, photo=upload, storage=storage)
-                return redirect(request, "admin_users", "Profile updated.")
+                upload_photo = photo if isinstance(photo, UploadFile) and photo.filename else None
+                upload_banner = banner if isinstance(banner, UploadFile) and banner.filename else None
+                await save_profile(
+                    db,
+                    actor,
+                    user,
+                    payload,
+                    photo=upload_photo,
+                    banner=upload_banner,
+                    storage=storage,
+                )
+                return redirect(request, "admin_user_profile", "Profile updated.", user_id=user.id)
             except HTTPException as exc:
                 if exc.status_code not in {400, 409, 413, 422}:
                     raise
@@ -210,6 +235,8 @@ async def profile_submit(
     finally:
         if isinstance(photo, UploadFile):
             await photo.close()
+        if isinstance(banner, UploadFile):
+            await banner.close()
     user = await find_or_404(db, User, user_id)
     return await profile_form(request, db, storage, user, values, errors=errors, status_code=status)
 
@@ -219,7 +246,43 @@ async def profile_submit(
     name="admin_user_approve_profile",
     dependencies=[Depends(require_permission("profiles:update"))],
 )
-async def approve_profile(request: Request, user_id: int, actor: CurrentAdmin, db: AdminDB):
+async def approve_profile(
+    request: Request,
+    user_id: int,
+    actor: CurrentAdmin,
+    db: AdminDB,
+    email_sender: AdminEmailSender,
+):
     user = await find_or_404(db, User, user_id)
-    await approve_user_profile(db, actor, user)
-    return redirect(request, "admin_users", "Student profile approved.")
+    sent = await approve_user_profile(db, actor, user, email_sender=email_sender)
+    message = (
+        "Student profile approved and notification email sent."
+        if sent
+        else "Student profile approved, but notification email failed to send."
+    )
+    return redirect(request, "admin_user_profile", message, user_id=user.id)
+
+
+@router.post(
+    "/{user_id}/reject-profile",
+    name="admin_user_reject_profile",
+    dependencies=[Depends(require_permission("profiles:update"))],
+)
+async def reject_profile(
+    request: Request,
+    user_id: int,
+    actor: CurrentAdmin,
+    db: AdminDB,
+    email_sender: AdminEmailSender,
+):
+    user = await find_or_404(db, User, user_id)
+    values = await form_values(request, nullable=("reason",))
+    sent = await reject_user_profile(
+        db, actor, user, values.get("reason"), email_sender=email_sender
+    )
+    message = (
+        "Profile marked for changes and student notified by email."
+        if sent
+        else "Profile marked for changes, but notification email failed to send."
+    )
+    return redirect(request, "admin_user_profile", message, user_id=user.id)

@@ -12,6 +12,7 @@ from app.core.security import password_fingerprint
 from app.models import User
 from app.permissions.policies import is_staff
 from app.repositories.users import get_user
+from app.services.email import EmailSender
 from app.services.storage import FileStorage
 
 
@@ -57,6 +58,13 @@ async def get_file_storage(request: Request) -> FileStorage:
 
 
 Storage = Annotated[FileStorage, Depends(get_file_storage)]
+
+
+async def get_admin_email_sender(request: Request) -> EmailSender:
+    return request.app.state.email_sender
+
+
+AdminEmailSender = Annotated[EmailSender, Depends(get_admin_email_sender)]
 
 
 def origin(url: str):

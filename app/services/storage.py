@@ -59,7 +59,7 @@ class LocalStorage:
         await run_in_threadpool(self.path(key).unlink, missing_ok=True)
 
     def url(self, key: str | None) -> str | None:
-        if not key or key.split("/", 1)[0] not in {"profile_photo", "logo"}:
+        if not key or key.split("/", 1)[0] not in {"profile_photo", "logo", "store_banner"}:
             return None
         try:
             self.path(key)

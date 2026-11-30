@@ -407,3 +407,73 @@ async def test_authentication_attempts_are_limited(auth_app, monkeypatch):
     limited = await student_login(auth_app)
     assert limited.status_code == 429
     assert limited.headers["retry-after"] == "60"
+
+
+async def test_admin_profile_approval_sends_notification_email(auth_app):
+    data = await register_and_verify(auth_app)
+    user_id = data["user"]["id"]
+    await admin_login(auth_app)
+    profile_page = await auth_app.client.get(f"/admin/users/{user_id}/profile")
+    assert profile_page.status_code == 200
+    assert "Store &amp; Creator Hub" in profile_page.text
+    assert "Receiving Payment Account" in profile_page.text
+    assert "Profile completion" in profile_page.text
+    assert "Approval decision" in profile_page.text
+
+    # Admin updates store + payout fields on profile page.
+    token = re.search(r'name="csrf_token" value="([^"]+)"', profile_page.text).group(1)
+    save_res = await auth_app.client.post(
+        f"/admin/users/{user_id}/profile",
+        data={
+            "csrf_token": token,
+            "_profile_form": "1",
+            "department": "CSE",
+            "academic_year": "3rd Year",
+            "student_id_number": "2023-1-60-112",
+            "store_name": "Test Hub",
+            "store_slug": "test_hub",
+            "store_bio": "Top notes",
+            "has_store": "1",
+            "payout_method": "bKash",
+            "payout_wallet": "01712345678",
+        },
+        headers={"Origin": "http://testserver"},
+    )
+    assert save_res.status_code == 303, save_res.text
+
+    # Reject sends feedback email and saves reason.
+    reject_res = await auth_app.client.post(
+        f"/admin/users/{user_id}/reject-profile",
+        data={"csrf_token": token, "reason": "Upload a clear profile photo."},
+        headers={"Origin": "http://testserver"},
+    )
+    assert reject_res.status_code == 303, reject_res.text
+    async with auth_app.factory() as db:
+        user = await get_user(db, user_id)
+        assert user.is_profile_approved is False
+        assert user.profile_approval_status == "rejected"
+        assert user.profile_rejection_reason == "Upload a clear profile photo."
+    assert any(
+        m["to_email"] == "student@example.com"
+        and "Action Required: NotoLoop Profile Review" in m["subject"]
+        for m in auth_app.email_sender.sent
+    )
+
+    # Approve sets is_profile_approved=True, verifies store, and sends approval email.
+    res = await auth_app.client.post(
+        f"/admin/users/{user_id}/approve-profile",
+        data={"csrf_token": token},
+        headers={"Origin": "http://testserver"},
+    )
+    assert res.status_code == 303, res.text
+    async with auth_app.factory() as db:
+        user = await get_user(db, user_id)
+        assert user.is_profile_approved is True
+        assert user.profile_approval_status == "approved"
+        assert user.profile_rejection_reason is None
+        assert user.profile.is_store_verified is True
+    assert any(
+        m["to_email"] == "student@example.com"
+        and "Your NotoLoop Profile Has Been Approved" in m["subject"]
+        for m in auth_app.email_sender.sent
+    )

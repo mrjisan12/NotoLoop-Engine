@@ -45,6 +45,7 @@ from app.services.email import (
 )
 from app.services.profile_completion import compute_profile_completion
 from app.services.profiles import validated_profile_values
+from app.services.storage import FileStorage
 
 
 def _as_utc(dt: datetime) -> datetime:
@@ -424,7 +425,17 @@ async def reset_student_password(db: AsyncSession, payload: ResetPasswordInput) 
     await db.commit()
 
 
-def public_user(user: User) -> UserRead:
+def public_profile(user: User, storage: FileStorage | None = None) -> ProfileRead | None:
+    if user.profile is None:
+        return None
+    profile_data = ProfileRead.model_validate(user.profile)
+    if storage is not None:
+        profile_data.avatar_url = storage.url(user.profile.profile_photo)
+        profile_data.store_banner_url = storage.url(user.profile.store_banner)
+    return profile_data
+
+
+def public_user(user: User, storage: FileStorage | None = None) -> UserRead:
     # Explicit output schema keeps password hashes and internal verification data private.
     return UserRead(
         id=user.id,
@@ -446,6 +457,6 @@ def public_user(user: User) -> UserRead:
         created_at=user.created_at,
         updated_at=user.updated_at,
         roles=sorted(role.name for role in user.roles if role.is_active),
-        profile=ProfileRead.model_validate(user.profile) if user.profile else None,
+        profile=public_profile(user, storage),
         profile_completion=compute_profile_completion(user) if user.profile else None,
     )

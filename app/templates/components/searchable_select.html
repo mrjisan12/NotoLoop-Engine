@@ -36,6 +36,7 @@
               hidden>Load more</button>
     </div>
     {% if choice.inactive %}<small>The saved selection is inactive. Choose an active option to replace it, or clear it.</small>{% endif %}
+    {% if choice.unverified %}<small>This custom institution is pending verification in Setup → Institutions.</small>{% endif %}
     {% if errors.get(choice.field) %}<small class="field-error">{{ errors[choice.field] }}</small>{% endif %}
   </div>
 {%- endmacro %}

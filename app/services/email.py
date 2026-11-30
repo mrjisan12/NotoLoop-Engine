@@ -145,3 +145,58 @@ async def send_password_reset_otp_email(
         text_body=text,
         html_body=html,
     )
+
+
+async def send_profile_approved_email(
+    sender: EmailSender, *, to_email: str, full_name: str, store_name: str | None = None
+) -> None:
+    safe_name = escape(full_name)
+    store_line = f"Your store ({store_name}) is now live and publicly visible." if store_name else "Your student profile and store are now approved and publicly visible."
+    safe_store_line = escape(store_line)
+    text = (
+        f"Congratulations {full_name}!\n\n"
+        "An administrator has verified and approved your NotoLoop profile.\n"
+        f"{store_line}\n\n"
+        "You can now sign in and manage your store and resources on NotoLoop."
+    )
+    html = _wrap_html(
+        "Your NotoLoop profile is approved!",
+        f"<p>Congratulations {safe_name},</p>"
+        "<p>An administrator has verified and approved your NotoLoop student profile.</p>"
+        f"<p><strong>{safe_store_line}</strong></p>"
+        "<p>You can now sign in and manage your store and study resources.</p>",
+    )
+    await sender.send(
+        to_email=to_email,
+        subject="Your NotoLoop Profile Has Been Approved",
+        text_body=text,
+        html_body=html,
+    )
+
+
+async def send_profile_rejected_email(
+    sender: EmailSender, *, to_email: str, full_name: str, reason: str | None = None
+) -> None:
+    safe_name = escape(full_name)
+    reason_text = reason.strip() if reason and reason.strip() else "Please review your profile details and update any missing or inaccurate information."
+    safe_reason = escape(reason_text)
+    text = (
+        f"Hi {full_name},\n\n"
+        "Your NotoLoop profile review requires updates before it can be approved.\n"
+        f"Feedback: {reason_text}\n\n"
+        "Sign in to update your profile and resubmit for approval."
+    )
+    html = _wrap_html(
+        "Action needed on your NotoLoop profile",
+        f"<p>Hi {safe_name},</p>"
+        "<p>Your NotoLoop profile review requires updates before it can be approved.</p>"
+        f"<p style=\"background:#fffbeb;border:1px solid #fde68a;padding:12px 16px;border-radius:10px;\">"
+        f"<strong>Reviewer note:</strong> {safe_reason}</p>"
+        "<p>Please sign in to update your profile details.</p>",
+    )
+    await sender.send(
+        to_email=to_email,
+        subject="Action Required: NotoLoop Profile Review",
+        text_body=text,
+        html_body=html,
+    )

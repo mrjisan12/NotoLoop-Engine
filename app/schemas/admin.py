@@ -1,7 +1,10 @@
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from app.core.security import validate_password
 from app.models import UserStatus
+from app.schemas.auth import ProfileInput
 
 
 class AdminUserInput(BaseModel):
@@ -46,3 +49,36 @@ class PermissionInput(BaseModel):
     name: str = Field(min_length=3, max_length=100, pattern=r"^[a-z][a-z0-9_]*:[a-z][a-z0-9_]*$")
     display_name: str = Field(min_length=1, max_length=150)
     module: str = Field(min_length=1, max_length=50)
+
+
+class AdminProfileInput(ProfileInput):
+    has_store: bool = False
+    store_name: str | None = Field(default=None, max_length=150)
+    store_slug: str | None = Field(default=None, max_length=60, pattern=r"^[a-z0-9_-]+$")
+    store_tagline: str | None = Field(default=None, max_length=200)
+    store_bio: str | None = Field(default=None, max_length=10000)
+    focus_courses: str | None = Field(default=None, max_length=255)
+    is_store_verified: bool = False
+
+    payout_method: Literal["bKash", "Nagad", "Bank Account"] | None = None
+    payout_wallet: str | None = Field(default=None, max_length=30)
+    bank_account_name: str | None = Field(default=None, max_length=150)
+    bank_account_number: str | None = Field(default=None, max_length=60)
+    bank_name: str | None = Field(default=None, max_length=120)
+    bank_district: str | None = Field(default=None, max_length=100)
+    bank_branch: str | None = Field(default=None, max_length=120)
+    bank_phone: str | None = Field(default=None, max_length=30)
+
+    address: str | None = Field(default=None, max_length=255)
+    city: str | None = Field(default=None, max_length=100)
+    website_url: str | None = Field(default=None, max_length=255)
+    facebook_url: str | None = Field(default=None, max_length=255)
+    linkedin_url: str | None = Field(default=None, max_length=255)
+
+    @field_validator("store_slug", mode="before")
+    @classmethod
+    def normalize_store_slug(cls, value):
+        if isinstance(value, str):
+            cleaned = value.strip().lower()
+            return cleaned or None
+        return value

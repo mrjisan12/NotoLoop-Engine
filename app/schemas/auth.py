@@ -237,6 +237,7 @@ class ProfileRead(BaseModel):
     academic_year: str | None = None
     student_id_number: str | None = None
     profile_photo: str | None = None
+    avatar_url: str | None = None
     bio: str | None = None
     has_store: bool = False
     store_name: str | None = None
@@ -244,6 +245,7 @@ class ProfileRead(BaseModel):
     store_tagline: str | None = None
     store_bio: str | None = None
     store_banner: str | None = None
+    store_banner_url: str | None = None
     focus_courses: str | None = None
     is_store_verified: bool = False
     payout_method: str | None = None
