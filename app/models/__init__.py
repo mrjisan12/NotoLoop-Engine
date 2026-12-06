@@ -4,6 +4,14 @@ from app.models.profile import UserProfile
 from app.models.rbac import Permission, Role, role_permissions
 from app.models.referral import ReferralCode
 from app.models.setup import Institution, StudyLevel, Subject
+from app.models.store import (
+    ResourceDocType,
+    ResourceStatus,
+    StoreFollow,
+    StoreMessage,
+    StoreResource,
+    StoreReview,
+)
 from app.models.user import RefreshToken, User, UserStatus, user_roles
 from app.models.verification import EmailVerification, VerificationPurpose
 
@@ -13,7 +21,13 @@ __all__ = [
     "Permission",
     "ReferralCode",
     "RefreshToken",
+    "ResourceDocType",
+    "ResourceStatus",
     "Role",
+    "StoreFollow",
+    "StoreMessage",
+    "StoreResource",
+    "StoreReview",
     "StudyLevel",
     "Subject",
     "User",

@@ -200,3 +200,40 @@ async def send_profile_rejected_email(
         text_body=text,
         html_body=html,
     )
+
+
+async def send_store_inquiry_email(
+    sender: EmailSender,
+    *,
+    to_email: str,
+    store_name: str,
+    sender_name: str,
+    sender_email: str,
+    subject_line: str,
+    message_body: str,
+) -> None:
+    safe_store = escape(store_name)
+    safe_sender = escape(sender_name)
+    safe_sender_email = escape(sender_email)
+    safe_subject = escape(subject_line)
+    safe_body = escape(message_body).replace("\n", "<br>")
+    text = (
+        f"Hi {store_name},\n\n"
+        f"You received a new inquiry from {sender_name} ({sender_email}):\n"
+        f"Subject: {subject_line}\n\n"
+        f"{message_body}\n"
+    )
+    html = _wrap_html(
+        f"New inquiry for {store_name}",
+        f"<p>You received a new message for <strong>{safe_store}</strong>:</p>"
+        f"<p><strong>From:</strong> {safe_sender} ({safe_sender_email})<br>"
+        f"<strong>Subject:</strong> {safe_subject}</p>"
+        f"<div style=\"background:#f8fafc;border:1px solid #e2e8f0;padding:12px 16px;"
+        f"border-radius:10px;\">{safe_body}</div>",
+    )
+    await sender.send(
+        to_email=to_email,
+        subject=f"[NotoLoop Store Inquiry] {subject_line}",
+        text_body=text,
+        html_body=html,
+    )
