@@ -1,22 +1,127 @@
 {% extends "admin/base.html" %}
+{% from 'components/forms.html' import csrf with context %}
 {% block content %}
   <div class="page-heading">
     <div>
-      <span class="eyebrow">LEARNING TOGETHER</span>
+      <span class="eyebrow">MARKETPLACE MODERATION</span>
       <h1>
         Notes<span class="heading-dot">.</span>
       </h1>
-      <p>A space for your community's knowledge.</p>
+      <p>Review uploaded master PDFs and publish or reject student study notes.</p>
     </div>
-    <span class="badge badge-neutral">Coming soon</span>
+    <div class="badge-list">
+      <span class="badge badge-amber">{{ in_review_count }} In Review</span>
+      <span class="badge badge-green">{{ published_count }} Published</span>
+    </div>
   </div>
   <section class="panel">
-    <div class="empty-state large-empty">
-      {{ icon("note") }}
-      <h2>Your notes workspace is on its way.</h2>
-      <p>Notes management will be available here when the feature is added.</p>
-      <a href="{{ url_for('admin_dashboard') }}"
-         class="button button-secondary">Back to overview</a>
+    <div class="table-toolbar">
+      <h2>
+        All notes <span class="count-pill">{{ count }}</span>
+      </h2>
+      <form class="search-form" method="get">
+        {{ icon("search") }}
+        <input type="search"
+               name="q"
+               value="{{ q }}"
+               placeholder="Search title, course code, or slug"
+               aria-label="Search notes"
+               maxlength="100">
+        <select name="status" aria-label="Filter by status">
+          <option value="">All statuses</option>
+          {% for st in statuses %}
+            <option value="{{ st }}" {% if status_filter == st %}selected{% endif %}>{{ st|replace('_', ' ')|title }}</option>
+          {% endfor %}
+        </select>
+        <button class="button button-secondary button-small" type="submit">Filter</button>
+      </form>
     </div>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Resource</th>
+            <th>Creator</th>
+            <th>Price &amp; Sales</th>
+            <th>Status</th>
+            <th class="align-right">Moderation</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in notes %}
+            {% set note = item.note %}
+            {% set st_lower = (note.status or '')|lower %}
+            <tr>
+              <td class="text-muted nowrap"><code>#{{ note.id }}</code></td>
+              <td>
+                <div class="person">
+                  <span class="avatar">{{ (note.course_code or note.title)[:2]|upper }}</span>
+                  <div>
+                    <strong>{{ note.title }}</strong>
+                    <small>{{ note.course_code or "General" }} · {{ note.doc_type }} · {{ note.page_count or "?" }} pages</small>
+                  </div>
+                </div>
+              </td>
+              <td>
+                <div class="person-copy">
+                  <strong>{{ note.seller.full_name }}</strong>
+                  <small class="text-muted">@{{ note.seller.username }}</small>
+                </div>
+              </td>
+              <td class="nowrap">
+                <strong>{{ note.price }} BDT</strong>
+                <small class="text-muted" style="display:block;">{{ note.sales_count }} sales</small>
+              </td>
+              <td>
+                <span class="badge {% if st_lower == 'published' %}badge-green{% elif st_lower == 'rejected' %}badge-rose{% elif st_lower in ['in review', 'in_review'] %}badge-amber{% else %}badge-neutral{% endif %}">
+                  {{ note.status|replace('_', ' ')|title }}
+                </span>
+              </td>
+              <td>
+                <div class="row-actions">
+                  <a class="button button-secondary button-small"
+                     href="{{ url_for('admin_note_detail', resource_id=note.id) }}">Review</a>
+                  {% if can(admin_user, "notes:update") %}
+                    {% if st_lower != 'published' %}
+                      <form method="post"
+                            action="{{ url_for('admin_notes_decision', resource_id=note.id) }}"
+                            data-confirm="Approve and publish '{{ note.title }}' to the marketplace?"
+                            data-confirm-title="Approve Note"
+                            data-confirm-label="Approve">
+                        {{ csrf() }}
+                        <input type="hidden" name="action" value="approve">
+                        <button class="button button-primary button-small" type="submit">Approve</button>
+                      </form>
+                    {% else %}
+                      <form method="post"
+                            action="{{ url_for('admin_notes_decision', resource_id=note.id) }}"
+                            data-confirm="Unlist '{{ note.title }}' from the public marketplace?"
+                            data-confirm-title="Unlist Note"
+                            data-confirm-label="Unlist">
+                        {{ csrf() }}
+                        <input type="hidden" name="action" value="unlist">
+                        <button class="button button-ghost button-small" type="submit">Unlist</button>
+                      </form>
+                    {% endif %}
+                  {% endif %}
+                </div>
+              </td>
+            </tr>
+          {% else %}
+            <tr>
+              <td colspan="6">
+                <div class="empty-state">
+                  {{ icon("note") }}
+                  <h3>No notes match your filter</h3>
+                  <p>Submitted notes waiting for review or published resources will appear here.</p>
+                </div>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% include "components/pagination.html" %}
   </section>
 {% endblock %}

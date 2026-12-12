@@ -74,9 +74,59 @@
       event.preventDefault(); first?.focus();
     }
   });
+  const confirmModal = document.querySelector('#confirm-modal');
+  const confirmTitle = confirmModal?.querySelector('#confirm-modal-title');
+  const confirmMessage = confirmModal?.querySelector('#confirm-modal-message');
+  const confirmAccept = confirmModal?.querySelector('[data-confirm-accept]');
+  let pendingConfirmForm = null;
+  let lastConfirmTrigger = null;
+
+  const closeConfirmModal = () => {
+    if (!confirmModal) return;
+    confirmModal.hidden = true;
+    pendingConfirmForm = null;
+    lastConfirmTrigger?.focus?.({ preventScroll: true });
+    lastConfirmTrigger = null;
+  };
+
+  confirmModal?.querySelectorAll('[data-confirm-cancel]').forEach(el => {
+    el.addEventListener('click', closeConfirmModal);
+  });
+
+  confirmAccept?.addEventListener('click', () => {
+    if (!pendingConfirmForm) return;
+    const formToSubmit = pendingConfirmForm;
+    formToSubmit.dataset.confirmed = '1';
+    closeConfirmModal();
+    formToSubmit.submit();
+  });
+
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && confirmModal && !confirmModal.hidden) {
+      closeConfirmModal();
+    }
+  });
+
   document.querySelectorAll('form[data-confirm]').forEach(form => {
     form.addEventListener('submit', event => {
-      if (!window.confirm(form.dataset.confirm)) event.preventDefault();
+      if (form.dataset.confirmed === '1') {
+        delete form.dataset.confirmed;
+        return;
+      }
+      if (!confirmModal || !confirmMessage || !confirmAccept) {
+        if (!window.confirm(form.dataset.confirm)) event.preventDefault();
+        return;
+      }
+      event.preventDefault();
+      pendingConfirmForm = form;
+      lastConfirmTrigger = document.activeElement;
+      if (confirmTitle) confirmTitle.textContent = form.dataset.confirmTitle || 'Confirm Action';
+      confirmMessage.textContent = form.dataset.confirm;
+      const isDanger = form.dataset.confirmVariant === 'danger';
+      confirmAccept.className = `button button-small ${isDanger ? 'button-danger' : 'button-primary'}`;
+      confirmAccept.textContent = form.dataset.confirmLabel || 'Confirm';
+      confirmModal.hidden = false;
+      confirmAccept.focus({ preventScroll: true });
     });
   });
   document.querySelectorAll('[data-select-all]').forEach(button => {
@@ -106,6 +156,143 @@
     });
     window.addEventListener('pagehide', () => {
       if (temporaryURL) URL.revokeObjectURL(temporaryURL);
+    });
+  });
+
+  document.querySelectorAll('[data-paste-upload]').forEach(container => {
+    const fileInput = container.querySelector('[data-photo-upload]');
+    const dropzone = container.querySelector('[data-paste-dropzone]');
+    const pasteBtn = container.querySelector('[data-paste-clipboard-btn]');
+    const urlInput = container.querySelector('[data-logo-url-input]');
+    const preview = container.querySelector('[data-photo-preview]');
+    const placeholder = container.querySelector('[data-photo-placeholder]');
+    const statusText = container.querySelector('[data-paste-status]');
+    if (!fileInput || !preview || !placeholder) return;
+
+    const assignFile = (file, sourceLabel) => {
+      if (!file || !file.type.startsWith('image/')) return false;
+      const dt = new DataTransfer();
+      const normalizedFile = file.name
+        ? file
+        : new File([file], `pasted-logo.${(file.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`, { type: file.type });
+      dt.items.add(normalizedFile);
+      fileInput.files = dt.files;
+      if (urlInput) urlInput.value = '';
+      fileInput.dispatchEvent(new Event('change', { bubbles: true }));
+      if (statusText) {
+        statusText.textContent = `${sourceLabel}: ${normalizedFile.name} ready to upload.`;
+      }
+      return true;
+    };
+
+    const assignDataUri = async (dataUri, sourceLabel) => {
+      try {
+        const res = await fetch(dataUri);
+        const blob = await res.blob();
+        if (!blob.type.startsWith('image/')) return false;
+        return assignFile(blob, sourceLabel);
+      } catch {
+        return false;
+      }
+    };
+
+    const handlePaste = async event => {
+      const items = [...(event.clipboardData?.items || [])];
+      const imageItem = items.find(item => item.type.startsWith('image/'));
+      if (imageItem) {
+        event.preventDefault();
+        const file = imageItem.getAsFile();
+        if (file) assignFile(file, 'Pasted from clipboard');
+        return;
+      }
+      const files = [...(event.clipboardData?.files || [])];
+      const imageFile = files.find(f => f.type.startsWith('image/'));
+      if (imageFile) {
+        event.preventDefault();
+        assignFile(imageFile, 'Pasted from clipboard');
+        return;
+      }
+      const html = event.clipboardData?.getData('text/html') || '';
+      const srcMatch = html.match(/<img[^>]+src=["']([^"']+)["']/i);
+      if (srcMatch?.[1]) {
+        event.preventDefault();
+        const src = srcMatch[1];
+        if (src.startsWith('data:image/')) {
+          await assignDataUri(src, 'Pasted from clipboard');
+        } else if (/^https?:\/\//i.test(src) && urlInput) {
+          urlInput.value = src;
+          urlInput.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+      }
+    };
+
+    dropzone?.addEventListener('paste', handlePaste);
+    urlInput?.addEventListener('paste', event => {
+      const items = [...(event.clipboardData?.items || [])];
+      if (items.some(item => item.type.startsWith('image/'))) {
+        handlePaste(event);
+      }
+    });
+    document.addEventListener('paste', event => {
+      const tag = event.target?.tagName;
+      if (tag === 'INPUT' && event.target !== urlInput && event.target.type !== 'file') return;
+      if (tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (event.target === urlInput) return;
+      handlePaste(event);
+    });
+
+    pasteBtn?.addEventListener('click', async () => {
+      if (!navigator.clipboard?.read) {
+        dropzone?.focus();
+        if (statusText) statusText.textContent = 'Press Ctrl+V now to paste your copied image.';
+        return;
+      }
+      try {
+        const clipItems = await navigator.clipboard.read();
+        for (const clipItem of clipItems) {
+          const imgType = clipItem.types.find(t => t.startsWith('image/'));
+          if (imgType) {
+            const blob = await clipItem.getType(imgType);
+            if (assignFile(blob, 'Pasted from clipboard')) return;
+          }
+        }
+        if (statusText) {
+          statusText.textContent = 'No image found in clipboard. Right-click an image and choose "Copy image" first.';
+        }
+      } catch {
+        dropzone?.focus();
+        if (statusText) statusText.textContent = 'Clipboard permission blocked — press Ctrl+V to paste instead.';
+      }
+    });
+
+    if (dropzone) {
+      ['dragenter', 'dragover'].forEach(evt => {
+        dropzone.addEventListener(evt, e => {
+          e.preventDefault();
+          dropzone.classList.add('is-dragover');
+        });
+      });
+      ['dragleave', 'drop'].forEach(evt => {
+        dropzone.addEventListener(evt, e => {
+          e.preventDefault();
+          dropzone.classList.remove('is-dragover');
+        });
+      });
+      dropzone.addEventListener('drop', e => {
+        const file = [...(e.dataTransfer?.files || [])].find(f => f.type.startsWith('image/'));
+        if (file) assignFile(file, 'Dropped file');
+      });
+    }
+
+    urlInput?.addEventListener('input', () => {
+      const raw = urlInput.value.trim();
+      if (/^https?:\/\/.+/i.test(raw)) {
+        fileInput.value = '';
+        preview.src = raw;
+        preview.hidden = false;
+        placeholder.hidden = true;
+        if (statusText) statusText.textContent = 'Previewing image URL — will be downloaded on Save.';
+      }
     });
   });
   document.querySelectorAll('[data-searchable-select]').forEach(widget => {

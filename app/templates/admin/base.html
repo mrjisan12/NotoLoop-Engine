@@ -9,7 +9,7 @@
     <link rel="icon"
           href="{{ url_for('static', path='img/favicon.svg') }}"
           type="image/svg+xml">
-    <link rel="stylesheet" href="{{ url_for('static', path='css/admin.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', path='css/admin.css') }}?v=6">
   </head>
   <body class="{% if not admin_user %}public-page{% endif %}">
     {% if admin_user %}
@@ -49,6 +49,17 @@
       {% block content %}{% endblock %}
     </main>
   </div>
-  <script src="{{ url_for('static', path='js/admin.js') }}" defer></script>
+  <div id="confirm-modal" class="confirm-modal" hidden role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title" aria-describedby="confirm-modal-message">
+    <div class="confirm-modal-backdrop" data-confirm-cancel></div>
+    <div class="confirm-modal-card">
+      <h3 id="confirm-modal-title" class="confirm-modal-title">Confirm Action</h3>
+      <p id="confirm-modal-message" class="confirm-modal-message"></p>
+      <div class="confirm-modal-actions">
+        <button type="button" class="button button-secondary button-small" data-confirm-cancel>Cancel</button>
+        <button type="button" class="button button-primary button-small" data-confirm-accept>Confirm</button>
+      </div>
+    </div>
+  </div>
+  <script src="{{ url_for('static', path='js/admin.js') }}?v=6" defer></script>
 </body>
 </html>

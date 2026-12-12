@@ -87,6 +87,64 @@ def decode_access_token(token: str) -> dict:
     )
 
 
+def create_admin_access_token(user_id: int, password_hash: str) -> str:
+    now = datetime.now(UTC)
+    payload = {
+        "sub": str(user_id),
+        "iat": now,
+        "nbf": now,
+        "exp": now + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES),
+        "jti": secrets.token_urlsafe(16),
+        "iss": "notoloop-engine",
+        "aud": "admin-api",
+        "type": "admin_access",
+        "pwd": password_fingerprint(password_hash),
+    }
+    return jwt.encode(payload, settings.SECRET_KEY.get_secret_value(), algorithm="HS256")
+
+
+def decode_admin_access_token(token: str) -> dict:
+    return jwt.decode(
+        token,
+        settings.SECRET_KEY.get_secret_value(),
+        algorithms=["HS256"],
+        issuer="notoloop-engine",
+        audience="admin-api",
+        options={"require": ["sub", "exp", "iat", "nbf", "jti", "type", "pwd"]},
+    )
+
+
+def create_resource_download_token(
+    user_id: int, resource_id: int, file_key: str, expires_seconds: int = 300
+) -> str:
+    now = datetime.now(UTC)
+    key_digest = hashlib.sha256(file_key.encode("utf-8")).hexdigest()[:16]
+    payload = {
+        "sub": str(user_id),
+        "rid": resource_id,
+        "fdig": key_digest,
+        "iat": now,
+        "nbf": now,
+        "exp": now + timedelta(seconds=expires_seconds),
+        "jti": secrets.token_urlsafe(12),
+        "iss": "notoloop-engine",
+        "aud": "resource-download",
+        "type": "resource_download",
+    }
+    return jwt.encode(payload, settings.SECRET_KEY.get_secret_value(), algorithm="HS256")
+
+
+def decode_resource_download_token(token: str) -> dict:
+    return jwt.decode(
+        token,
+        settings.SECRET_KEY.get_secret_value(),
+        algorithms=["HS256"],
+        issuer="notoloop-engine",
+        audience="resource-download",
+        options={"require": ["sub", "rid", "fdig", "exp", "iat", "nbf", "jti", "type"]},
+    )
+
+
 class LoginRateLimiter:
     """Per-process IP limiter. Use shared storage at the proxy for multiple workers."""
 

@@ -1,6 +1,5 @@
-import re
 
-from test_auth import API_HEADERS, admin_login, register_and_verify
+from test_auth import API_HEADERS, register_and_verify
 from test_profile_photos import image_bytes
 
 from app.models import (
@@ -39,15 +38,15 @@ async def _create_approved_store(
             "university": "nsu",
             "department": "Computer Science & Engineering",
             "year": "3rd Year",
-            "student_id_number": "2021-2-14-042",
         },
         headers=headers,
     )
-    await auth_app.client.post(
-        "/api/v1/users/me/avatar",
-        files={"avatar": ("avatar.png", image_bytes("PNG"), "image/png")},
-        headers=headers,
-    )
+    if approve:
+        await auth_app.client.post(
+            "/api/v1/users/me/avatar",
+            files={"avatar": ("avatar.png", image_bytes("PNG"), "image/png")},
+            headers=headers,
+        )
     await auth_app.client.post(
         "/api/v1/users/me/store-banner",
         files={"banner": ("banner.png", image_bytes("PNG"), "image/png")},
@@ -68,18 +67,10 @@ async def _create_approved_store(
     )
     assert store_res.status_code == 200, store_res.text
     user_id = auth_data["user"]["id"]
-
     if approve:
-        await admin_login(auth_app)
-        page = await auth_app.client.get(f"/admin/users/{user_id}/profile")
-        match = re.search(r'name="csrf_token" value="([^"]+)"', page.text)
-        assert match is not None, page.text
-        approve_res = await auth_app.client.post(
-            f"/admin/users/{user_id}/approve-profile",
-            data={"csrf_token": match.group(1)},
-            headers={"Origin": "http://testserver"},
-        )
-        assert approve_res.status_code == 303, approve_res.text
+        assert store_res.json()["data"]["user"]["is_profile_approved"] is True
+    else:
+        assert store_res.json()["data"]["user"]["is_profile_approved"] is False
 
     return user_id, headers
 
@@ -87,8 +78,8 @@ async def _create_approved_store(
 async def test_public_storefronts_popular_profile_resources_reviews(auth_app):
     # Approved public store
     seller_id, _ = await _create_approved_store(auth_app, approve=True)
-    # Second store that is NOT approved yet must stay hidden from public storefront routes.
-    await _create_approved_store(
+    # Second store that is unpublished must stay hidden from public storefront routes.
+    _, pending_headers = await _create_approved_store(
         auth_app,
         email="pending_seller@bracu.ac.bd",
         full_name="Pending Seller",
@@ -96,6 +87,12 @@ async def test_public_storefronts_popular_profile_resources_reviews(auth_app):
         store_slug="pending_hub",
         approve=False,
     )
+    unpublish_res = await auth_app.client.patch(
+        "/api/v1/users/me/store/visibility",
+        json={"is_store_published": False},
+        headers=pending_headers,
+    )
+    assert unpublish_res.status_code == 200, unpublish_res.text
 
     # Seed published & draft/unlisted resources + buyer reviews for approved store
     async with auth_app.factory() as db:
@@ -213,6 +210,19 @@ async def test_public_storefronts_popular_profile_resources_reviews(auth_app):
     assert pop_data["items"][0]["sales_count"] == 234
     assert pop_data["items"][0]["resources_count"] == 3
     assert pop_data["items"][0]["rating"] == 4.7
+
+    # 1b. All stores directory endpoint supports search & pagination
+    all_res = await auth_app.client.get("/api/v1/stores?search=sarah&page=1&limit=12", headers=API_HEADERS)
+    assert all_res.status_code == 200, all_res.text
+    all_data = all_res.json()["data"]
+    assert all_data["total"] == 1
+    assert all_data["page"] == 1
+    assert all_data["pages"] == 1
+    assert all_data["items"][0]["store_slug"] == "sarah_cse"
+
+    empty_res = await auth_app.client.get("/api/v1/stores?search=nonexistent_xyz", headers=API_HEADERS)
+    assert empty_res.status_code == 200
+    assert empty_res.json()["data"]["total"] == 0
 
     # Filters on popular stores
     assert (
@@ -362,28 +372,7 @@ async def test_store_follow_unfollow_and_message_flows(auth_app):
         "followers_count": 0,
     }
 
-    # Guest (unauthenticated) messages are rejected with 401
-    guest_rejected = await auth_app.client.post(
-        "/api/v1/stores/sarah_hub/message",
-        json={
-            "sender_name": "Guest Student",
-            "sender_email": "guest@example.com",
-            "subject": "Syllabus check",
-            "message": "Is this updated for Fall 2026?",
-        },
-        headers=API_HEADERS,
-    )
-    assert guest_rejected.status_code == 401
-
-    # Self-message rejected
-    self_msg = await auth_app.client.post(
-        "/api/v1/stores/sarah_hub/message",
-        json={"message": "Testing self message check."},
-        headers=seller_headers,
-    )
-    assert self_msg.status_code == 400
-
-    # Message as authenticated student (auto-fills sender_name & sender_email)
+    # Store internal messaging is disabled per platform policy (410 Gone)
     msg_res = await auth_app.client.post(
         "/api/v1/stores/sarah_hub/message",
         json={
@@ -392,15 +381,7 @@ async def test_store_follow_unfollow_and_message_flows(auth_app):
         },
         headers=buyer_headers,
     )
-    assert msg_res.status_code == 201, msg_res.text
-    msg_data = msg_res.json()["data"]
-    assert msg_data["sender_name"] == "Tanvir Hasan"
-    assert msg_data["sender_email"] == "buyer_student@bracu.ac.bd"
-    assert any(
-        item["to_email"] == "owner_follow@nsu.edu.bd"
-        and "[NotoLoop Store Inquiry]" in item["subject"]
-        for item in auth_app.email_sender.sent
-    )
+    assert msg_res.status_code == 410
 
     # Blocked/deactivated user's store disappears from public endpoints
     async with auth_app.factory() as db:

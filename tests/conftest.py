@@ -26,6 +26,7 @@ from sqlalchemy import event
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.api.dependencies import get_db
+from app.core.cache import response_cache
 from app.core.security import auth_rate_limiter
 from app.db.base import Base
 from app.main import create_application
@@ -59,8 +60,10 @@ class MemoryEmailSender:
 @pytest.fixture(autouse=True)
 def reset_auth_limiter():
     auth_rate_limiter.attempts.clear()
+    response_cache.clear()
     yield
     auth_rate_limiter.attempts.clear()
+    response_cache.clear()
 
 
 @pytest_asyncio.fixture

@@ -3,7 +3,7 @@
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Institution, StudyLevel
+from app.models import DocumentType, Institution, StudyLevel
 
 STUDY_LEVEL_CATALOG: tuple[dict, ...] = (
     {
@@ -114,6 +114,40 @@ INSTITUTION_CATALOG: tuple[dict, ...] = (
 )
 
 
+DOCUMENT_TYPE_CATALOG: tuple[dict, ...] = (
+    {
+        "slug": "notes",
+        "name": "Notes",
+        "description": "Lecture notes, class summaries, and chapter explanations",
+        "sort_order": 1,
+    },
+    {
+        "slug": "question_bank",
+        "name": "Question Bank",
+        "description": "Topic-wise practice problems and solved question collections",
+        "sort_order": 2,
+    },
+    {
+        "slug": "past_paper",
+        "name": "Past Paper",
+        "description": "Previous midterm and final exam papers with solutions",
+        "sort_order": 3,
+    },
+    {
+        "slug": "study_guide",
+        "name": "Study Guide",
+        "description": "Structured course revision guides and exam roadmaps",
+        "sort_order": 4,
+    },
+    {
+        "slug": "formula_sheet",
+        "name": "Formula Sheet",
+        "description": "Condensed formula, equation, and quick-reference sheets",
+        "sort_order": 5,
+    },
+)
+
+
 async def ensure_study_levels(db: AsyncSession) -> dict[str, StudyLevel]:
     """Idempotently ensure all core study levels exist without overwriting admin edits."""
     existing = {level.code: level for level in (await db.scalars(select(StudyLevel))).all()}
@@ -126,9 +160,24 @@ async def ensure_study_levels(db: AsyncSession) -> dict[str, StudyLevel]:
     return existing
 
 
+async def ensure_document_types(db: AsyncSession) -> dict[str, DocumentType]:
+    """Idempotently ensure core fixed document types exist without overwriting admin edits."""
+    existing = {dt.slug: dt for dt in (await db.scalars(select(DocumentType))).all()}
+    existing_names = {dt.name.lower() for dt in existing.values()}
+    for item in DOCUMENT_TYPE_CATALOG:
+        if item["slug"] not in existing and item["name"].lower() not in existing_names:
+            dt = DocumentType(**item, is_active=True)
+            db.add(dt)
+            existing[item["slug"]] = dt
+            existing_names.add(item["name"].lower())
+    await db.flush()
+    return existing
+
+
 async def seed_academic_catalog(db: AsyncSession) -> dict[str, StudyLevel]:
-    """Idempotently seed study levels and institutions without overwriting existing rows."""
+    """Idempotently seed study levels, document types, and institutions."""
     levels = await ensure_study_levels(db)
+    await ensure_document_types(db)
     existing_slugs = set((await db.scalars(select(Institution.slug))).all())
     existing_pairs = {
         (row.study_level_id, row.name.lower())

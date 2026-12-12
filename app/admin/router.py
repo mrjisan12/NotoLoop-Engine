@@ -1,9 +1,21 @@
 from fastapi import APIRouter, Depends
 
 from app.admin.dependencies import verify_csrf
-from app.admin.routes import analytics, auth, dashboard, notes, permissions, roles, setup, users
+from app.admin.routes import (
+    analytics,
+    auth,
+    dashboard,
+    notes,
+    permissions,
+    reviews,
+    roles,
+    setup,
+    stores,
+    users,
+    withdrawals,
+)
 
 router = APIRouter(prefix="/admin", include_in_schema=False, dependencies=[Depends(verify_csrf)])
 
-for feature in (auth, dashboard, users, roles, permissions, notes, analytics, setup):
+for feature in (auth, dashboard, users, roles, permissions, notes, stores, reviews, withdrawals, analytics, setup):
     router.include_router(feature.router)

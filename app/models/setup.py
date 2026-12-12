@@ -77,3 +77,19 @@ class Subject(TimestampMixin, Base):
 
     def __str__(self) -> str:
         return self.name
+
+
+class DocumentType(TimestampMixin, Base):
+    __tablename__ = "document_types"
+
+    id: Mapped[int] = mapped_column(BIGINT, primary_key=True, autoincrement=True)
+    slug: Mapped[str] = mapped_column(String(60), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(150))
+    description: Mapped[str | None] = mapped_column(String(255))
+    sort_order: Mapped[int] = mapped_column(SmallInteger, default=0, server_default="0")
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+
+    __table_args__ = (Index("uq_document_types_name_lower", func.lower(name), unique=True),)
+
+    def __str__(self) -> str:
+        return self.name

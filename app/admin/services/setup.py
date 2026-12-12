@@ -4,14 +4,16 @@ from pydantic import BaseModel
 from sqlalchemy import or_, select
 
 from app.admin.services.common import commit
-from app.models import Institution, ReferralCode, StudyLevel, Subject
+from app.core.cache import response_cache
+from app.models import DocumentType, Institution, ReferralCode, StudyLevel, Subject
 from app.schemas.setup import (
+    DocumentTypeInput,
     InstitutionFormInput,
     ReferralCodeInput,
     SetupInput,
     StudyLevelInput,
 )
-from app.services.institutions import generate_unique_slug
+from app.services.institutions import generate_unique_model_slug, generate_unique_slug
 from app.services.storage import delete_image, store_image
 
 LOGO_MAX_BYTES = 5 * 1024 * 1024
@@ -41,6 +43,14 @@ RESOURCES = (
     ),
     SetupResource("subjects", "subjects", "Subjects", "subject", Subject, SetupInput),
     SetupResource(
+        "document_types",
+        "document-types",
+        "Document Types",
+        "document type",
+        DocumentType,
+        DocumentTypeInput,
+    ),
+    SetupResource(
         "referral_codes",
         "referral-codes",
         "Referral Codes",
@@ -65,6 +75,15 @@ async def save_setup_record(db, resource, payload, record=None, *, logo=None, st
             preferred_slug=data.get("slug"),
             exclude_id=record.id if record is not None else None,
         )
+    elif resource.model is DocumentType:
+        data["slug"] = await generate_unique_model_slug(
+            db,
+            DocumentType,
+            data["name"],
+            preferred_slug=data.get("slug"),
+            exclude_id=record.id if record is not None else None,
+            conflict_message="A document type with this slug already exists",
+        )
 
     if record is None:
         record = resource.model(**data)
@@ -82,6 +101,7 @@ async def save_setup_record(db, resource, payload, record=None, *, logo=None, st
         raise
     if new_logo:
         await delete_image(storage, old_logo, "logo")
+    response_cache.invalidate_prefix("academic:", "resources:filters", "resources:catalog", "stores:popular")
     return record
 
 
@@ -91,6 +111,7 @@ async def delete_setup_record(db, resource, record, *, storage=None):
     await commit(db, f"This {resource.singular} is used by a profile. Deactivate it instead.")
     if old_logo:
         await delete_image(storage, old_logo, "logo")
+    response_cache.invalidate_prefix("academic:", "resources:filters", "resources:catalog", "stores:popular")
 
 
 def option_label(record):
@@ -114,6 +135,8 @@ async def search_options(db, resource, query, page):
                 terms.append(model.short_name.icontains(query, autoescape=True))
             elif model is StudyLevel:
                 terms.append(model.code.icontains(query, autoescape=True))
+            elif model is DocumentType:
+                terms.append(model.slug.icontains(query, autoescape=True))
         filters.append(or_(*terms))
 
     order = (
@@ -121,6 +144,8 @@ async def search_options(db, resource, query, page):
         if model is Institution
         else (StudyLevel.sort_order.asc(), StudyLevel.name.asc(), StudyLevel.id.asc())
         if model is StudyLevel
+        else (DocumentType.sort_order.asc(), DocumentType.name.asc(), DocumentType.id.asc())
+        if model is DocumentType
         else (ReferralCode.code.asc(), ReferralCode.id.asc())
         if model is ReferralCode
         else (model.name.asc(), model.id.asc())
@@ -141,7 +166,6 @@ async def profile_choice_context(db, values):
     for resource, field, label in [
         (RESOURCES[0], "study_level_id", "Study level"),
         (RESOURCES[1], "institution_id", "Institution"),
-        (RESOURCES[2], "subject_id", "Subject"),
     ]:
         try:
             selected_id = int(values.get(field) or 0)

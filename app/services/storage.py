@@ -19,6 +19,7 @@ class FileStorage(Protocol):
     """Store relative keys in the DB; the backend determines paths and URLs."""
 
     async def put(self, key: str, content: bytes) -> None: ...
+    async def get(self, key: str) -> bytes | None: ...
     async def delete(self, key: str) -> None: ...
     def url(self, key: str | None) -> str | None: ...
 
@@ -55,11 +56,29 @@ class LocalStorage:
 
         await run_in_threadpool(write)
 
+    async def get(self, key: str) -> bytes | None:
+        path = self.path(key)
+
+        def read():
+            if not path.is_file():
+                return None
+            return path.read_bytes()
+
+        return await run_in_threadpool(read)
+
     async def delete(self, key: str) -> None:
         await run_in_threadpool(self.path(key).unlink, missing_ok=True)
 
     def url(self, key: str | None) -> str | None:
-        if not key or key.split("/", 1)[0] not in {"profile_photo", "logo", "store_banner"}:
+        allowed_folders = {
+            "profile_photo",
+            "logo",
+            "store_banner",
+            "resource_thumbnail",
+            "resource_preview",
+            "withdrawal_proof",
+        }
+        if not key or key.split("/", 1)[0] not in allowed_folders:
             return None
         try:
             self.path(key)
@@ -120,3 +139,63 @@ async def delete_image(storage, key, folder, *, owner_id=None):
         await storage.delete(key)
     except Exception:
         logger.exception("Could not clean up a stored image")
+
+
+def inspect_pdf_bytes(content: bytes) -> int:
+    header_slice = content[:1024].lstrip(b"\xef\xbb\xbf\r\n\t ")
+    if not header_slice.startswith(b"%PDF-"):
+        raise HTTPException(422, "Upload a valid PDF file.")
+    page_matches = re.findall(rb"/Type\s*/Page(?![a-zA-Z0-9])", content)
+    return max(1, len(page_matches)) if page_matches else 1
+
+
+def sanitize_pdf_filename(filename: str | None, fallback: str = "resource.pdf") -> str:
+    raw_name = Path(filename or fallback).name
+    cleaned = re.sub(r"[^A-Za-z0-9._ -]", "_", raw_name).strip(" ._")
+    if not cleaned:
+        cleaned = fallback
+    if not cleaned.lower().endswith(".pdf"):
+        cleaned = f"{cleaned}.pdf"
+    return cleaned[:160]
+
+
+async def store_resource_pdf(
+    storage: FileStorage,
+    upload,
+    *,
+    max_bytes: int,
+    owner_id: int,
+) -> tuple[str, str, int, int]:
+    content = await upload.read(max_bytes + 1)
+    if not content:
+        raise HTTPException(422, "Choose a non-empty PDF file.")
+    if len(content) > max_bytes:
+        limit = max_bytes / (1024 * 1024)
+        raise HTTPException(413, f"PDF file must be {limit:g} MB or smaller.")
+    filename = getattr(upload, "filename", None) or "resource.pdf"
+    content_type = (getattr(upload, "content_type", None) or "").lower()
+    if content_type and content_type not in {
+        "application/pdf",
+        "application/x-pdf",
+        "application/octet-stream",
+    }:
+        raise HTTPException(422, "Only PDF files are supported for note uploads.")
+    if filename and "." in filename and not filename.lower().endswith(".pdf"):
+        raise HTTPException(422, "Uploaded document must have a .pdf file extension.")
+    detected_pages = await run_in_threadpool(inspect_pdf_bytes, content)
+    key = f"resource_pdf/{owner_id}_{uuid4().hex}.pdf"
+    await storage.put(key, content)
+    return key, sanitize_pdf_filename(filename), len(content), detected_pages
+
+
+async def delete_resource_pdf(
+    storage: FileStorage, key: str | None, *, owner_id: int | None = None
+) -> None:
+    prefix = f"{owner_id}_" if owner_id is not None else ""
+    pattern = rf"{re.escape('resource_pdf/' + prefix)}[0-9a-f]{{32}}\.pdf"
+    if not key or not re.fullmatch(pattern, key):
+        return
+    try:
+        await storage.delete(key)
+    except Exception:
+        logger.exception("Could not clean up a stored PDF")

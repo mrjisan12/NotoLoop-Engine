@@ -5,6 +5,25 @@
       <a class="button button-secondary button-small"
          href="{{ request.url.include_query_params(page=page-1) }}">Previous</a>
     {% endif %}
+    {% if pages > 1 %}
+      {% set start_page = [1, page - 2]|max %}
+      {% set end_page = [pages, page + 2]|min %}
+      {% if start_page > 1 %}
+        <a class="button button-ghost button-small"
+           href="{{ request.url.include_query_params(page=1) }}">1</a>
+        {% if start_page > 2 %}<span class="text-muted" style="padding: 0 4px;">…</span>{% endif %}
+      {% endif %}
+      {% for p in range(start_page, end_page + 1) %}
+        <a class="button {{ 'button-primary' if p == page else 'button-ghost' }} button-small"
+           {% if p == page %}aria-current="page"{% endif %}
+           href="{{ request.url.include_query_params(page=p) }}">{{ p }}</a>
+      {% endfor %}
+      {% if end_page < pages %}
+        {% if end_page < pages - 1 %}<span class="text-muted" style="padding: 0 4px;">…</span>{% endif %}
+        <a class="button button-ghost button-small"
+           href="{{ request.url.include_query_params(page=pages) }}">{{ pages }}</a>
+      {% endif %}
+    {% endif %}
     {% if page < pages %}
       <a class="button button-secondary button-small"
          href="{{ request.url.include_query_params(page=page+1) }}">Next</a>

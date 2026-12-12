@@ -5,7 +5,7 @@ from app.schemas.auth import ProfileChecklistItemRead, ProfileCompletionRead
 
 
 def compute_profile_completion(user: User) -> ProfileCompletionRead:
-    """Compute profile completion progress matching notoloop-aurora's 6-item tracker."""
+    """Compute profile completion progress across the 5-item tracker."""
     profile = user.profile
     inst = profile.institution if profile else None
     inst_label = inst.name if inst else "Institution"
@@ -17,7 +17,7 @@ def compute_profile_completion(user: User) -> ProfileCompletionRead:
         and profile is not None
         and profile.study_level_id is not None
         and profile.institution_id is not None
-        and (profile.department or profile.subject_id is not None)
+        and bool(profile.department and profile.department.strip())
         and profile.academic_year
         and profile.academic_year.strip()
     )
@@ -49,9 +49,6 @@ def compute_profile_completion(user: User) -> ProfileCompletionRead:
             )
         )
     )
-    has_student_id = bool(
-        profile is not None and profile.student_id_number and profile.student_id_number.strip()
-    )
 
     payout_desc = "Set up bKash, Nagad or Bank Account to receive payouts"
     if has_payout and profile is not None:
@@ -65,9 +62,9 @@ def compute_profile_completion(user: User) -> ProfileCompletionRead:
             id="academic",
             title="Academic Details",
             description=f"{inst_label} • {dept_label}",
-            weight=20,
+            weight=25,
             completed=has_academic,
-            badge_text="+20%",
+            badge_text="+25%",
         ),
         ProfileChecklistItemRead(
             id="contact",
@@ -89,9 +86,9 @@ def compute_profile_completion(user: User) -> ProfileCompletionRead:
             id="store",
             title="Study Hub & Store Identity",
             description=profile.store_name if has_store and profile else "Set store name & bio",
-            weight=20,
+            weight=25,
             completed=has_store,
-            badge_text="+20%",
+            badge_text="+25%",
         ),
         ProfileChecklistItemRead(
             id="payout",
@@ -100,14 +97,6 @@ def compute_profile_completion(user: User) -> ProfileCompletionRead:
             weight=15,
             completed=has_payout,
             badge_text="+15%",
-        ),
-        ProfileChecklistItemRead(
-            id="student_id",
-            title="Student ID Verification",
-            description=f"ID: {profile.student_id_number}" if has_student_id and profile else "Add student ID",
-            weight=10,
-            completed=has_student_id,
-            badge_text="+10%",
         ),
     ]
 

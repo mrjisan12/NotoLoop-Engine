@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from sqlalchemy import Boolean, ForeignKey, Integer, String, Text, false
+from sqlalchemy import Boolean, ForeignKey, Integer, String, Text, false, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import BIGINT, Base, TimestampMixin
@@ -19,12 +19,8 @@ class UserProfile(TimestampMixin, Base):
     institution_id: Mapped[int | None] = mapped_column(
         BIGINT, ForeignKey("institutions.id", ondelete="RESTRICT")
     )
-    subject_id: Mapped[int | None] = mapped_column(
-        BIGINT, ForeignKey("subjects.id", ondelete="RESTRICT")
-    )
     department: Mapped[str | None] = mapped_column(String(150))
     academic_year: Mapped[str | None] = mapped_column(String(50))
-    student_id_number: Mapped[str | None] = mapped_column(String(60))
     profile_photo: Mapped[str | None] = mapped_column(String(255))
     bio: Mapped[str | None] = mapped_column(Text)
 
@@ -37,6 +33,7 @@ class UserProfile(TimestampMixin, Base):
     store_banner: Mapped[str | None] = mapped_column(String(255))
     focus_courses: Mapped[str | None] = mapped_column(String(255))
     is_store_verified: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    is_store_published: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
 
     # Receiving Payment Account fields
     payout_method: Mapped[str | None] = mapped_column(String(30))
@@ -59,7 +56,6 @@ class UserProfile(TimestampMixin, Base):
     user: Mapped[User] = relationship(back_populates="profile", lazy="selectin")  # noqa: F821
     level: Mapped[StudyLevel | None] = relationship(lazy="selectin")  # noqa: F821
     institution: Mapped[Institution | None] = relationship(lazy="selectin")  # noqa: F821
-    subject: Mapped[Subject | None] = relationship(lazy="selectin")  # noqa: F821
 
     @property
     def study_level(self) -> str | None:

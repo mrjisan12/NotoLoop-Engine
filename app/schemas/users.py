@@ -14,10 +14,8 @@ class StudentProfileUpdateInput(BaseModel):
     study_level: str | None = Field(default=None, max_length=30)
     institution_id: int | None = Field(default=None, gt=0)
     institution_slug: str | None = Field(default=None, max_length=80)
-    subject_id: int | None = Field(default=None, gt=0)
     department: str | None = Field(default=None, max_length=150)
     academic_year: str | None = Field(default=None, max_length=50)
-    student_id_number: str | None = Field(default=None, max_length=60)
     bio: str | None = Field(default=None, max_length=10000)
     city: str | None = Field(default=None, max_length=100)
     address: str | None = Field(default=None, max_length=255)
@@ -95,6 +93,7 @@ class StoreSetupInput(BaseModel):
     store_tagline: str | None = Field(default=None, max_length=200)
     bio: str | None = Field(default=None, max_length=10000)
     focus_courses: str | None = Field(default=None, max_length=255)
+    is_store_published: bool | None = None
     # Optional inline payout fields (used by OpenStoreModal)
     payout_method: Literal["bKash", "Nagad", "Bank Account"] | None = None
     payout_wallet: str | None = Field(default=None, max_length=30)
@@ -157,3 +156,9 @@ class StudentProfileDetailRead(BaseModel):
     user: UserRead
     profile: ProfileRead | None
     profile_completion: ProfileCompletionRead
+
+
+class StoreVisibilityInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    is_store_published: bool

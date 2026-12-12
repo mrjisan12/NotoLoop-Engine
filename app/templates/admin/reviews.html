@@ -1,0 +1,94 @@
+{% extends "admin/base.html" %}
+{% from 'components/forms.html' import csrf with context %}
+{% block content %}
+  <div class="page-heading">
+    <div>
+      <span class="eyebrow">COMMUNITY TRUST</span>
+      <h1>
+        Reviews<span class="heading-dot">.</span>
+      </h1>
+      <p>Moderate note and storefront reviews submitted by students.</p>
+    </div>
+  </div>
+  <section class="panel">
+    <div class="table-toolbar">
+      <h2>
+        Recent reviews <span class="count-pill">{{ count }}</span>
+      </h2>
+      <form class="search-form" method="get">
+        {{ icon("search") }}
+        <input type="search"
+               name="q"
+               value="{{ q }}"
+               placeholder="Search reviewer, comment, or note"
+               aria-label="Search reviews"
+               maxlength="100">
+        <button class="button button-secondary button-small">Search</button>
+      </form>
+    </div>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Reviewer</th>
+            <th>Target</th>
+            <th>Rating &amp; Comment</th>
+            <th>Status</th>
+            <th class="align-right">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for rev in reviews %}
+            <tr>
+              <td class="text-muted nowrap"><code>#{{ rev.id }}</code></td>
+              <td>
+                <strong>{{ rev.reviewer_name }}</strong>
+                <small>{{ rev.reviewer_institution or "Student" }}</small>
+              </td>
+              <td>
+                <small>{{ rev.resource_title or "Storefront review" }}</small>
+              </td>
+              <td>
+                <strong>{{ rev.rating }} / 5</strong>
+                <small>{{ rev.comment[:120] }}</small>
+              </td>
+              <td>
+                <span class="badge {{ 'badge-green' if rev.is_active else 'badge-neutral' }}">
+                  {{ "Visible" if rev.is_active else "Hidden" }}
+                </span>
+              </td>
+              <td>
+                <div class="row-actions">
+                  {% if can(admin_user, "reviews:update") %}
+                    <form method="post"
+                          action="{{ url_for('admin_reviews_toggle', review_id=rev.id) }}"
+                          data-confirm="{{ 'Hide' if rev.is_active else 'Restore' }} review #{{ rev.id }} on public pages?"
+                          data-confirm-title="{{ 'Hide Review' if rev.is_active else 'Restore Review' }}"
+                          data-confirm-label="{{ 'Hide' if rev.is_active else 'Restore' }}">
+                      {{ csrf() }}
+                      <button class="button button-secondary button-small" type="submit">
+                        {{ "Hide" if rev.is_active else "Restore" }}
+                      </button>
+                    </form>
+                  {% endif %}
+                </div>
+              </td>
+            </tr>
+          {% else %}
+            <tr>
+              <td colspan="6">
+                <div class="empty-state">
+                  {{ icon("activity") }}
+                  <h3>No reviews found</h3>
+                  <p>Student note and store reviews will appear here.</p>
+                </div>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% include "components/pagination.html" %}
+  </section>
+{% endblock %}

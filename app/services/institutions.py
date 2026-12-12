@@ -5,13 +5,18 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Institution, StudyLevel
+from app.core.cache import response_cache
+from app.models import DocumentType, Institution, StudyLevel, Subject
 from app.schemas.setup import (
+    DocumentTypeListData,
+    DocumentTypeRead,
     InstitutionListData,
     InstitutionRead,
     InstitutionSuggestInput,
     StudyLevelListData,
     StudyLevelRead,
+    SubjectListData,
+    SubjectRead,
 )
 from app.services.storage import FileStorage
 
@@ -21,6 +26,41 @@ def slugify_institution(text: str) -> str:
     return (cleaned or "institution")[:64]
 
 
+async def generate_unique_model_slug(
+    db: AsyncSession,
+    model,
+    base_text: str,
+    *,
+    preferred_slug: str | None = None,
+    exclude_id: int | None = None,
+    conflict_message: str = "A record with this slug already exists",
+) -> str:
+    candidate = slugify_institution(preferred_slug or base_text)[:60]
+    if preferred_slug:
+        conflict = await db.scalar(
+            select(model.id).where(
+                model.slug == candidate,
+                model.id != exclude_id if exclude_id is not None else True,
+            )
+        )
+        if conflict is not None:
+            raise HTTPException(409, conflict_message)
+        return candidate
+
+    suffix = 0
+    while True:
+        slug = candidate if suffix == 0 else f"{candidate[:54]}_{suffix}"
+        conflict = await db.scalar(
+            select(model.id).where(
+                model.slug == slug,
+                model.id != exclude_id if exclude_id is not None else True,
+            )
+        )
+        if conflict is None:
+            return slug
+        suffix += 1
+
+
 async def generate_unique_slug(
     db: AsyncSession,
     base_text: str,
@@ -28,30 +68,14 @@ async def generate_unique_slug(
     preferred_slug: str | None = None,
     exclude_id: int | None = None,
 ) -> str:
-    candidate = slugify_institution(preferred_slug or base_text)
-    if preferred_slug:
-        conflict = await db.scalar(
-            select(Institution.id).where(
-                Institution.slug == candidate,
-                Institution.id != exclude_id if exclude_id is not None else True,
-            )
-        )
-        if conflict is not None:
-            raise HTTPException(409, "An institution with this slug already exists")
-        return candidate
-
-    suffix = 0
-    while True:
-        slug = candidate if suffix == 0 else f"{candidate[:58]}_{suffix}"
-        conflict = await db.scalar(
-            select(Institution.id).where(
-                Institution.slug == slug,
-                Institution.id != exclude_id if exclude_id is not None else True,
-            )
-        )
-        if conflict is None:
-            return slug
-        suffix += 1
+    return await generate_unique_model_slug(
+        db,
+        Institution,
+        base_text,
+        preferred_slug=preferred_slug,
+        exclude_id=exclude_id,
+        conflict_message="An institution with this slug already exists",
+    )
 
 
 def serialize_study_level(level: StudyLevel) -> StudyLevelRead:
@@ -64,6 +88,41 @@ def serialize_study_level(level: StudyLevel) -> StudyLevelRead:
         sort_order=level.sort_order,
         is_active=level.is_active,
     )
+
+
+def serialize_document_type(doc_type: DocumentType) -> DocumentTypeRead:
+    return DocumentTypeRead(
+        id=doc_type.id,
+        slug=doc_type.slug,
+        name=doc_type.name,
+        description=doc_type.description,
+        sort_order=doc_type.sort_order,
+        is_active=doc_type.is_active,
+    )
+
+
+async def list_document_types(db: AsyncSession) -> DocumentTypeListData:
+    rows = (
+        await db.scalars(
+            select(DocumentType)
+            .where(DocumentType.is_active.is_(True))
+            .order_by(DocumentType.sort_order.asc(), DocumentType.name.asc(), DocumentType.id.asc())
+        )
+    ).all()
+    items = [serialize_document_type(row) for row in rows]
+    return DocumentTypeListData(total=len(items), items=items)
+
+
+async def list_subjects(db: AsyncSession) -> SubjectListData:
+    rows = (
+        await db.scalars(
+            select(Subject)
+            .where(Subject.is_active.is_(True))
+            .order_by(Subject.name.asc(), Subject.id.asc())
+        )
+    ).all()
+    items = [SubjectRead(id=row.id, name=row.name, is_active=row.is_active) for row in rows]
+    return SubjectListData(total=len(items), items=items)
 
 
 def serialize_institution(
@@ -236,4 +295,5 @@ async def suggest_institution(
             409, "An institution with this name already exists under the selected study level"
         ) from None
     await db.refresh(inst)
+    response_cache.invalidate_prefix("academic:institutions", "resources:filters")
     return serialize_institution(inst, storage), True

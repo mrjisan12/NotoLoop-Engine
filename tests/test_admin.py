@@ -62,7 +62,7 @@ async def student(context, username="student_one"):
             "email": email,
             "password": "Student-password-123",
             "confirm_password": "Student-password-123",
-            "referral_code": "NOTO50",
+            "referral_code": "NOTOFREE",
         },
         headers=headers,
     )
@@ -256,7 +256,7 @@ async def test_permission_and_role_crud_and_assignment(auth_app):
 async def test_deleting_permission_removes_role_grants(auth_app):
     await login(auth_app)
     async with auth_app.factory() as db:
-        permission = Permission(name="notes:update", display_name="Edit notes", module="Notes")
+        permission = Permission(name="reports:export", display_name="Export reports", module="Reports")
         role = Role(name="custom_editor", display_name="Custom Editor", permissions=[permission])
         db.add(role)
         await db.commit()
@@ -428,7 +428,7 @@ async def test_dashboard_analytics_and_notes_scaffold(auth_app):
     await login(auth_app)
     assert (await auth_app.client.get("/admin/analytics")).status_code == 200
     notes = await auth_app.client.get("/admin/notes")
-    assert notes.status_code == 200 and "Coming soon" in notes.text
+    assert notes.status_code == 200 and "All notes" in notes.text
     assert (await auth_app.client.get("/admin/permissions?page=0")).status_code == 422
 
 

@@ -21,10 +21,8 @@ class ProfileInput(BaseModel):
         max_length=80,
         description="Institution slug (e.g. nsu, brac, mastermind_o).",
     )
-    subject_id: int | None = Field(default=None, gt=0)
     department: str | None = Field(default=None, max_length=150)
     academic_year: str | None = Field(default=None, max_length=50)
-    student_id_number: str | None = Field(default=None, max_length=60)
     bio: str | None = Field(default=None, max_length=10000)
 
     @field_validator("study_level", "institution_slug", mode="before")
@@ -47,7 +45,7 @@ class SignupInput(BaseModel):
     phone_no: str | None = Field(default=None, max_length=20)
     password: str = Field(min_length=8, max_length=72)
     confirm_password: str = Field(min_length=8, max_length=72)
-    referral_code: str = Field(min_length=2, max_length=40)
+    referral_code: str | None = Field(default=None, max_length=40)
     study_level: str | None = Field(default=None, max_length=30)
     study_level_id: int | None = Field(default=None, gt=0)
     institution_id: int | None = Field(default=None, gt=0)
@@ -78,8 +76,11 @@ class SignupInput(BaseModel):
 
     @field_validator("referral_code", mode="after")
     @classmethod
-    def normalize_referral(cls, value: str) -> str:
-        return value.upper()
+    def normalize_referral(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip().upper()
+        return cleaned or None
 
     @field_validator("password", mode="before")
     @classmethod
@@ -232,10 +233,8 @@ class ProfileRead(BaseModel):
     institution_id: int | None = None
     institution_slug: str | None = None
     institution_name: str | None = None
-    subject_id: int | None = None
     department: str | None = None
     academic_year: str | None = None
-    student_id_number: str | None = None
     profile_photo: str | None = None
     avatar_url: str | None = None
     bio: str | None = None
@@ -248,6 +247,7 @@ class ProfileRead(BaseModel):
     store_banner_url: str | None = None
     focus_courses: str | None = None
     is_store_verified: bool = False
+    is_store_published: bool = True
     payout_method: str | None = None
     payout_wallet: str | None = None
     bank_account_name: str | None = None
@@ -279,6 +279,10 @@ class UserRead(BaseModel):
     referral_code: str | None
     referred_by_user_id: int | None
     signup_referral_code_id: int | None = None
+    signup_fee_amount: int = 0
+    registration_payment_status: str = "free"
+    registration_payment_reference: str | None = None
+    approval_email_sent_at: datetime | None = None
     email_verified_at: datetime | None
     last_login_at: datetime | None = None
     created_at: datetime
@@ -293,6 +297,21 @@ class SignupRead(BaseModel):
     otp_expires_in: int
     resend_cooldown_seconds: int
     referral_bonus_amount: int = 0
+    payment_required: bool = False
+    signup_fee_amount: int = 0
+    registration_payment_status: str = "free"
+    user: UserRead
+
+
+class VerifyOtpRead(BaseModel):
+    access_token: str | None = None
+    refresh_token: str | None = None
+    token_type: str = "bearer"
+    expires_in: int = 0
+    refresh_expires_in: int = 0
+    payment_required: bool = False
+    signup_fee_amount: int = 0
+    registration_payment_status: str = "free"
     user: UserRead
 
 

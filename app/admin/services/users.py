@@ -126,17 +126,22 @@ async def save_profile(db, actor, user, payload, *, photo=None, banner=None, sto
 
 async def approve_user_profile(db, actor, user, *, email_sender=None):
     authorize_target(actor, "profiles:update", user)
+    now = datetime.now(UTC)
+    should_send_email = user.approval_email_sent_at is None
     user.is_profile_approved = True
     user.profile_approval_status = "approved"
-    user.profile_approved_at = datetime.now(UTC)
+    if user.profile_approved_at is None:
+        user.profile_approved_at = now
     user.profile_rejection_reason = None
     store_name = None
     if user.profile is not None and user.profile.store_name:
         user.profile.has_store = True
         user.profile.is_store_verified = True
         store_name = user.profile.store_name
+    if should_send_email and email_sender is not None:
+        user.approval_email_sent_at = now
     await commit(db)
-    if email_sender is not None:
+    if should_send_email and email_sender is not None:
         try:
             await send_profile_approved_email(
                 email_sender,

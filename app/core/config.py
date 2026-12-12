@@ -37,6 +37,7 @@ class Settings(BaseSettings):
     SUPER_ADMIN_PASSWORD: SecretStr | None = None
     STORAGE_ROOT: Path = PROJECT_DIR / "storage"
     PROFILE_PHOTO_MAX_BYTES: int = Field(default=5 * 1024 * 1024, ge=1024)
+    RESOURCE_PDF_MAX_BYTES: int = Field(default=25 * 1024 * 1024, ge=1024)
 
     @model_validator(mode="after")
     def validate_security_settings(self):

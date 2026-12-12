@@ -21,7 +21,7 @@ async def test_user_profile_completion_media_payout_store_and_approval_flow(auth
     )
     assert premature_submit.status_code == 422
 
-    # 2. Update academic, contact & student ID details (+50% = academic 20 + contact 20 + student_id 10).
+    # 2. Update academic & contact details (+45% = academic 25 + contact 20).
     patch_res = await auth_app.client.patch(
         "/api/v1/users/me/profile",
         json={
@@ -31,7 +31,6 @@ async def test_user_profile_completion_media_payout_store_and_approval_flow(auth
             "university": "nsu",
             "department": "Computer Science & Engineering",
             "year": "3rd Year",
-            "student_id_number": "2023-1-60-112",
             "city": "Dhaka",
         },
         headers=headers,
@@ -41,9 +40,9 @@ async def test_user_profile_completion_media_payout_store_and_approval_flow(auth
     assert patch_data["user"]["full_name"] == "Sarah Tasnim"
     assert patch_data["user"]["phone_no"] == "01712345678"
     assert patch_data["profile"]["institution_slug"] == "nsu"
-    assert patch_data["profile_completion"]["percentage"] == 50
+    assert patch_data["profile_completion"]["percentage"] == 45
 
-    # 3. Upload avatar (+15% -> 65%) and replace it (old file deleted).
+    # 3. Upload avatar (+15% -> 60%) and replace it (old file deleted).
     avatar1 = await auth_app.client.post(
         "/api/v1/users/me/avatar",
         files={"avatar": ("avatar1.png", image_bytes("PNG"), "image/png")},
@@ -52,7 +51,7 @@ async def test_user_profile_completion_media_payout_store_and_approval_flow(auth
     assert avatar1.status_code == 200, avatar1.text
     url1 = avatar1.json()["data"]["url"]
     assert url1.startswith("/storage/profile_photo/")
-    assert avatar1.json()["data"]["profile_completion"]["percentage"] == 65
+    assert avatar1.json()["data"]["profile_completion"]["percentage"] == 60
     assert (await auth_app.client.get(url1)).status_code == 200
 
     avatar2 = await auth_app.client.post(
@@ -88,7 +87,7 @@ async def test_user_profile_completion_media_payout_store_and_approval_flow(auth
     assert (await auth_app.client.get(b_url1)).status_code == 404
     assert (await auth_app.client.get(b_url2)).status_code == 200
 
-    # 5. Update payout account (+15% -> 80%). First bKash, then Bank Account.
+    # 5. Update payout account (+15% -> 75%). First bKash, then Bank Account.
     bad_bkash = await auth_app.client.put(
         "/api/v1/users/me/payout",
         json={"payout_method": "bKash", "payout_wallet": "123"},
@@ -102,7 +101,7 @@ async def test_user_profile_completion_media_payout_store_and_approval_flow(auth
         headers=headers,
     )
     assert bkash_ok.status_code == 200, bkash_ok.text
-    assert bkash_ok.json()["data"]["profile_completion"]["percentage"] == 80
+    assert bkash_ok.json()["data"]["profile_completion"]["percentage"] == 75
 
     bank_ok = await auth_app.client.put(
         "/api/v1/users/me/payout",
@@ -137,7 +136,7 @@ async def test_user_profile_completion_media_payout_store_and_approval_flow(auth
     )
     assert reserved.json()["data"]["available"] is False
 
-    # 7. Setup store (+20% -> 100%!) -> automatically enters pending_review.
+    # 7. Setup store (+20% -> 100%!) -> automatically approved & public + sends single approval email.
     store_res = await auth_app.client.post(
         "/api/v1/users/me/store",
         json={
@@ -157,8 +156,35 @@ async def test_user_profile_completion_media_payout_store_and_approval_flow(auth
     assert store_data["profile"]["store_banner_url"] == b_url2
     assert store_data["profile_completion"]["percentage"] == 100
     assert store_data["profile_completion"]["is_complete"] is True
-    assert store_data["profile_completion"]["is_store_public"] is False
-    assert store_data["user"]["profile_approval_status"] == "pending_review"
+    assert store_data["profile_completion"]["is_store_public"] is True
+    assert store_data["user"]["is_profile_approved"] is True
+    assert store_data["user"]["profile_approval_status"] == "approved"
+    assert store_data["user"]["approval_email_sent_at"] is not None
+
+    user_email = auth_data["user"]["email"]
+    approval_emails = [
+        m
+        for m in auth_app.email_sender.sent
+        if m["to_email"] == user_email
+        and "Approved" in m["subject"]
+    ]
+    assert len(approval_emails) == 1
+
+    # Subsequent profile updates must NOT send duplicate approval emails.
+    reupdate = await auth_app.client.patch(
+        "/api/v1/users/me/profile",
+        json={"bio": "Updated bio after automatic approval."},
+        headers=headers,
+    )
+    assert reupdate.status_code == 200
+    assert reupdate.json()["data"]["user"]["is_profile_approved"] is True
+    approval_emails_after = [
+        m
+        for m in auth_app.email_sender.sent
+        if m["to_email"] == user_email
+        and "Approved" in m["subject"]
+    ]
+    assert len(approval_emails_after) == 1
 
     # Username check excludes self when authenticated, rejects when anonymous.
     taken_anon = await auth_app.client.get(
@@ -175,7 +201,7 @@ async def test_user_profile_completion_media_payout_store_and_approval_flow(auth
     )
     assert self_ok.json()["data"]["available"] is True
 
-    # 8. Admin approves profile in Admin Portal -> store becomes publicly visible!
+    # 8. Admin portal still shows uploaded profile/banner media and idempotent oversight works without duplicate email.
     await admin_login(auth_app)
     page = await auth_app.client.get(f"/admin/users/{auth_data['user']['id']}/profile")
     assert b_url2 in page.text and url2 in page.text
@@ -191,6 +217,13 @@ async def test_user_profile_completion_media_payout_store_and_approval_flow(auth
     assert final_profile.status_code == 200
     assert final_profile.json()["data"]["profile_completion"]["is_store_public"] is True
     assert final_profile.json()["data"]["user"]["is_profile_approved"] is True
+    assert len(
+        [
+            m
+            for m in auth_app.email_sender.sent
+            if m["to_email"] == user_email and "Approved" in m["subject"]
+        ]
+    ) == 1
 
 
 async def test_open_store_with_inline_payout_and_username_conflict(auth_app):

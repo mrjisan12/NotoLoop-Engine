@@ -1,27 +1,36 @@
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
 
 from app.api.auth import CurrentStudent, OptionalStudent
 from app.api.dependencies import ApiStorage, DBSession, EmailService
+from app.core.cache import build_cache_key, cached_json_response
 from app.core.responses import response
 from app.schemas.response import ApiResponse
 from app.schemas.stores import (
+    AllStoresListData,
     PopularStoresListData,
     StoreFollowStateRead,
     StoreMessageCreateInput,
     StoreMessageRead,
     StoreProfilePublicRead,
     StoreResourceListData,
+    StoreReviewCreateInput,
     StoreReviewListData,
+    StoreReviewMutationResponseRead,
+    StoreReviewsSummaryRead,
+    StoreReviewUpdateInput,
 )
 from app.services.stores import (
+    create_store_review,
+    delete_store_review,
     follow_store,
     get_public_store_profile,
+    list_all_stores,
     list_popular_stores,
     list_store_resources,
     list_store_reviews,
-    send_store_message,
     unfollow_store,
+    update_store_review,
 )
 
 router = APIRouter(
@@ -33,25 +42,83 @@ router = APIRouter(
 )
 
 
+@router.get("", response_model=ApiResponse[AllStoresListData])
+async def get_all_stores(
+    request: Request,
+    db: DBSession,
+    storage: ApiStorage,
+    study_level: str | None = Query(default=None, max_length=30),
+    institution: str | None = Query(default=None, max_length=120),
+    search: str | None = Query(default=None, max_length=100),
+    sort: str = Query(default="popular", pattern="^(popular|rating|sales|newest)$"),
+    page: int = Query(default=1, ge=1),
+    limit: int = Query(default=12, ge=1, le=50),
+) -> Response:
+    """List and search all verified public student stores with pagination."""
+    cache_key = build_cache_key(
+        "stores:popular",
+        mode="catalog",
+        study_level=study_level or "",
+        institution=(institution or "").strip().lower(),
+        search=(search or "").strip().lower(),
+        sort=sort,
+        page=page,
+        limit=limit,
+    )
+    return await cached_json_response(
+        request,
+        cache_key,
+        "Stores retrieved",
+        lambda: list_all_stores(
+            db,
+            storage,
+            study_level=study_level,
+            institution=institution,
+            search=search,
+            sort=sort,
+            page=page,
+            limit=limit,
+        ),
+        ttl_seconds=60,
+        max_age=60,
+        stale_while_revalidate=120,
+    )
+
+
 @router.get("/popular", response_model=ApiResponse[PopularStoresListData])
 async def get_popular_stores(
+    request: Request,
     db: DBSession,
     storage: ApiStorage,
     study_level: str | None = Query(default=None, max_length=30),
     institution: str | None = Query(default=None, max_length=120),
     search: str | None = Query(default=None, max_length=100),
     limit: int = Query(default=12, ge=1, le=50),
-) -> JSONResponse:
+) -> Response:
     """List top-rated verified public student stores for landing page sliders."""
-    data = await list_popular_stores(
-        db,
-        storage,
-        study_level=study_level,
-        institution=institution,
-        search=search,
+    cache_key = build_cache_key(
+        "stores:popular",
+        study_level=study_level or "",
+        institution=(institution or "").strip().lower(),
+        search=(search or "").strip().lower(),
         limit=limit,
     )
-    return response(True, "Popular stores retrieved", 200, data)
+    return await cached_json_response(
+        request,
+        cache_key,
+        "Popular stores retrieved",
+        lambda: list_popular_stores(
+            db,
+            storage,
+            study_level=study_level,
+            institution=institution,
+            search=search,
+            limit=limit,
+        ),
+        ttl_seconds=60,
+        max_age=60,
+        stale_while_revalidate=120,
+    )
 
 
 @router.get("/{username}", response_model=ApiResponse[StoreProfilePublicRead])
@@ -104,6 +171,53 @@ async def get_store_reviews(
 
 
 @router.post(
+    "/{username}/reviews",
+    response_model=ApiResponse[StoreReviewMutationResponseRead],
+    status_code=201,
+)
+async def submit_store_review(
+    username: str,
+    payload: StoreReviewCreateInput,
+    user: CurrentStudent,
+    db: DBSession,
+) -> JSONResponse:
+    """Submit a store-level review/compliment (authenticated users, cannot review own store)."""
+    data = await create_store_review(db, username, payload, reviewer=user)
+    return response(True, "Store review submitted", 201, data)
+
+
+@router.patch(
+    "/{username}/reviews/{review_id}",
+    response_model=ApiResponse[StoreReviewMutationResponseRead],
+)
+async def edit_store_review(
+    username: str,
+    review_id: int,
+    payload: StoreReviewUpdateInput,
+    user: CurrentStudent,
+    db: DBSession,
+) -> JSONResponse:
+    """Edit the authenticated user's own store review."""
+    data = await update_store_review(db, username, review_id, payload, reviewer=user)
+    return response(True, "Store review updated", 200, data)
+
+
+@router.delete(
+    "/{username}/reviews/{review_id}",
+    response_model=ApiResponse[StoreReviewsSummaryRead],
+)
+async def remove_store_review(
+    username: str,
+    review_id: int,
+    user: CurrentStudent,
+    db: DBSession,
+) -> JSONResponse:
+    """Delete the authenticated user's own store review."""
+    data = await delete_store_review(db, username, review_id, reviewer=user)
+    return response(True, "Store review deleted", 200, data)
+
+
+@router.post(
     "/{username}/follow",
     response_model=ApiResponse[StoreFollowStateRead],
     responses={400: {"model": ApiResponse[None], "description": "Cannot follow own store"}},
@@ -135,7 +249,7 @@ async def unfollow_student_store(
     "/{username}/message",
     response_model=ApiResponse[StoreMessageRead],
     status_code=201,
-    responses={400: {"model": ApiResponse[None], "description": "Cannot message own store"}},
+    responses={410: {"model": ApiResponse[None], "description": "Store messaging disabled"}},
 )
 async def message_store_owner(
     username: str,
@@ -144,8 +258,5 @@ async def message_store_owner(
     email_sender: EmailService,
     sender: CurrentStudent,
 ) -> JSONResponse:
-    """Send a direct inquiry message to a public store owner (authenticated students only)."""
-    data = await send_store_message(
-        db, username, payload, sender=sender, email_sender=email_sender
-    )
-    return response(True, "Inquiry sent to store owner", 201, data)
+    """Store internal messaging is disabled per platform policy."""
+    raise HTTPException(410, "Store internal messaging is disabled.")

@@ -6,9 +6,14 @@ from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.api.dependencies import DBSession
-from app.core.security import decode_access_token, password_fingerprint
+from app.core.security import (
+    decode_access_token,
+    decode_admin_access_token,
+    password_fingerprint,
+)
 from app.models import User
-from app.permissions.policies import is_student
+from app.permissions.catalog import permission_definition
+from app.permissions.policies import can_admin, is_staff, is_student
 from app.repositories.users import get_user
 
 bearer = HTTPBearer(auto_error=False)
@@ -37,6 +42,11 @@ async def get_current_student(
         or not hmac.compare_digest(payload["pwd"], password_fingerprint(user.password))
     ):
         raise unauthorized
+    if user.registration_payment_status not in {"free", "paid"}:
+        raise HTTPException(
+            402,
+            f"Registration payment of BDT {user.signup_fee_amount or 100} is required to access your account.",
+        )
     return user
 
 
@@ -56,3 +66,44 @@ async def get_optional_student(
 
 
 OptionalStudent = Annotated[User | None, Depends(get_optional_student)]
+
+
+async def get_current_staff(
+    db: DBSession,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+) -> User:
+    unauthorized = HTTPException(
+        401, "Invalid or expired admin access token", headers={"WWW-Authenticate": "Bearer"}
+    )
+    if credentials is None:
+        raise unauthorized
+    try:
+        payload = decode_admin_access_token(credentials.credentials)
+        if payload["type"] != "admin_access" or not isinstance(payload["pwd"], str):
+            raise unauthorized
+        user_id = int(payload["sub"])
+    except (jwt.InvalidTokenError, ValueError, TypeError):
+        raise unauthorized from None
+    user = await get_user(db, user_id)
+    if (
+        user is None
+        or not is_staff(user)
+        or not hmac.compare_digest(payload["pwd"], password_fingerprint(user.password))
+    ):
+        raise unauthorized
+    return user
+
+
+CurrentStaff = Annotated[User, Depends(get_current_staff)]
+
+
+def require_api_permission(permission: str):
+    permission_definition(permission)
+
+    async def check(actor: CurrentStaff) -> User:
+        if not can_admin(actor, permission):
+            raise HTTPException(403, "You do not have permission to perform this action")
+        return actor
+
+    check.required_permission = permission
+    return check

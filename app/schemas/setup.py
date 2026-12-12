@@ -8,6 +8,20 @@ class SetupInput(BaseModel):
     is_active: bool = True
 
 
+class DocumentTypeInput(SetupInput):
+    slug: str | None = Field(default=None, max_length=60, pattern=r"^[a-z0-9_]+$")
+    description: str | None = Field(default=None, max_length=255)
+    sort_order: int = Field(default=0, ge=0, le=9999)
+
+    @field_validator("slug", mode="before")
+    @classmethod
+    def normalize_slug(cls, value):
+        if not isinstance(value, str):
+            return value
+        cleaned = value.strip().lower()
+        return cleaned or None
+
+
 class ReferralCodeInput(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
@@ -88,10 +102,35 @@ class InstitutionRead(BaseModel):
     is_active: bool = True
 
 
+class DocumentTypeRead(BaseModel):
+    id: int
+    slug: str
+    name: str
+    description: str | None = None
+    sort_order: int = 0
+    is_active: bool = True
+
+
+class DocumentTypeListData(BaseModel):
+    total: int
+    items: list[DocumentTypeRead]
+
+
 class InstitutionListData(BaseModel):
     study_level: str | None = None
     total: int
     items: list[InstitutionRead]
+
+
+class SubjectRead(BaseModel):
+    id: int
+    name: str
+    is_active: bool
+
+
+class SubjectListData(BaseModel):
+    total: int
+    items: list[SubjectRead]
 
 
 class InstitutionSuggestInput(BaseModel):

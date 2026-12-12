@@ -5,11 +5,11 @@
   <a class="back-link" href="{{ url_for('admin_users') }}">← Back to users</a>
   <div class="page-heading">
     <div>
-      <span class="eyebrow">STUDENT PROFILE &amp; APPROVAL</span>
+      <span class="eyebrow">STUDENT PROFILE</span>
       <h1>
         {{ target.full_name }}<span class="heading-dot">.</span>
       </h1>
-      <p>Review academic credentials, store identity, payout account, and profile completion before approving.</p>
+      <p>Inspect academic credentials, store identity, payout account, and automatic 100% completion status.</p>
     </div>
     <div class="badge-list">
       <span class="badge {{ 'badge-green' if target.is_verified else 'badge-amber' }}">
@@ -33,15 +33,13 @@
       {{ error_summary() }}
       <div class="section-title">
         <h2>Academic details</h2>
-        <p>Institution, department, student ID, and profile avatar.</p>
+        <p>Institution, department, academic year, and profile avatar.</p>
       </div>
       <div class="form-grid">
         {{ searchable_select(choices[0]) }}
         {{ searchable_select(choices[1]) }}
-        {{ searchable_select(choices[2]) }}
         {{ field('department', 'Department / Major', maxlength=150, placeholder='e.g. Computer Science & Engineering') }}
         {{ field('academic_year', 'Academic year', maxlength=50, placeholder='e.g. 3rd Year') }}
-        {{ field('student_id_number', 'Student ID number', maxlength=60, placeholder='e.g. 2023-1-60-112') }}
         <div class="field full-width">
           <label for="profile_photo">Profile Photo</label>
           <div class="profile-photo-field">
@@ -222,7 +220,7 @@
         <div>
           <dt>Wallet balance</dt>
           <dd>
-            ৳{{ target.profile.wallet_balance if target.profile else 0 }}
+            {{ target.profile.wallet_balance if target.profile else 0 }} BDT
           </dd>
         </div>
         <div>
@@ -257,44 +255,14 @@
       </ul>
       <div class="section-title section-divider">
         <span class="stat-icon">{{ icon("shield") }}</span>
-        <h2>Approval decision</h2>
+        <h2>Automatic approval status</h2>
         <p>
-          Current status:
+          Profiles are automatically approved once completion reaches 100%. Current status:
           <strong>{{ target.profile_approval_status|replace('_', ' ')|title }}</strong>
           {% if target.profile_approved_at %}
             ({{ target.profile_approved_at.strftime("%d %b %Y") }})
           {% endif %}
         </p>
-      </div>
-      {% if target.profile_rejection_reason %}
-        <div class="alert">
-          <strong>Previous note:</strong> {{ target.profile_rejection_reason }}
-        </div>
-      {% endif %}
-      <div class="approval-actions">
-        <form method="post"
-              action="{{ url_for('admin_user_approve_profile', user_id=target.id) }}">
-          {{ csrf() }}
-          <button class="button button-primary button-full" type="submit">
-            {{ icon("check") }} {{ 'Re-approve & Notify' if target.is_profile_approved else 'Approve Profile & Notify User' }}
-          </button>
-        </form>
-        <form method="post"
-              action="{{ url_for('admin_user_reject_profile', user_id=target.id) }}"
-              class="reject-form">
-          {{ csrf() }}
-          <div class="field">
-            <label for="reason">Rejection / feedback note</label>
-            <textarea id="reason"
-                      name="reason"
-                      rows="2"
-                      maxlength="500"
-                      placeholder="Explain what the student should update...">{{ target.profile_rejection_reason or '' }}</textarea>
-          </div>
-          <button class="button button-secondary button-full" type="submit">
-            Request Changes &amp; Email Student
-          </button>
-        </form>
       </div>
     </aside>
   </div>

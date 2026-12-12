@@ -6,7 +6,7 @@ from email.message import EmailMessage
 from html import escape
 from typing import Protocol
 
-from fastapi import HTTPException
+from fastapi import BackgroundTasks, HTTPException
 from starlette.concurrency import run_in_threadpool
 
 from app.core.config import settings
@@ -151,18 +151,22 @@ async def send_profile_approved_email(
     sender: EmailSender, *, to_email: str, full_name: str, store_name: str | None = None
 ) -> None:
     safe_name = escape(full_name)
-    store_line = f"Your store ({store_name}) is now live and publicly visible." if store_name else "Your student profile and store are now approved and publicly visible."
+    store_line = (
+        f"Your store ({store_name}) is now live and publicly visible."
+        if store_name
+        else "Your student profile and store are now approved and publicly visible."
+    )
     safe_store_line = escape(store_line)
     text = (
         f"Congratulations {full_name}!\n\n"
-        "An administrator has verified and approved your NotoLoop profile.\n"
+        "Your NotoLoop profile has reached 100% completion and has been verified and approved.\n"
         f"{store_line}\n\n"
         "You can now sign in and manage your store and resources on NotoLoop."
     )
     html = _wrap_html(
         "Your NotoLoop profile is approved!",
         f"<p>Congratulations {safe_name},</p>"
-        "<p>An administrator has verified and approved your NotoLoop student profile.</p>"
+        "<p>Your NotoLoop student profile has reached 100% completion and has been verified and approved.</p>"
         f"<p><strong>{safe_store_line}</strong></p>"
         "<p>You can now sign in and manage your store and study resources.</p>",
     )
@@ -237,3 +241,16 @@ async def send_store_inquiry_email(
         text_body=text,
         html_body=html,
     )
+
+
+async def dispatch_email(
+    background_tasks: BackgroundTasks | None,
+    coro_fn,
+    *args,
+    **kwargs,
+) -> None:
+    """Queue an email task in FastAPI BackgroundTasks when available, else await inline."""
+    if background_tasks is not None:
+        background_tasks.add_task(coro_fn, *args, **kwargs)
+    else:
+        await coro_fn(*args, **kwargs)

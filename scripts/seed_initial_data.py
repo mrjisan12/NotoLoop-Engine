@@ -113,6 +113,16 @@ async def seed_initial_data(db: AsyncSession, app=None) -> User:
                 created_by_user_id=admin.id,
             )
         )
+    if not await db.scalar(select(ReferralCode).where(ReferralCode.code == "NOTOFREE")):
+        db.add(
+            ReferralCode(
+                code="NOTOFREE",
+                description="Official NotoLoop free-signup referral code",
+                bonus_amount=0,
+                is_active=True,
+                created_by_user_id=admin.id,
+            )
+        )
     await seed_academic_catalog(db)
     await db.commit()
     return admin

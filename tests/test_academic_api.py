@@ -122,7 +122,7 @@ async def test_suggest_custom_institution_during_signup_and_admin_portal_approva
             "email": "custom@example.com",
             "password": "Student-password-123",
             "confirm_password": "Student-password-123",
-            "referral_code": "NOTO50",
+            "referral_code": "NOTOFREE",
             "profile": {"study_level": "university", "institution_id": suggested["id"]},
         },
         headers=API_HEADERS,

@@ -9,7 +9,7 @@
       <h1>
         {{ title|capitalize }}<span class="heading-dot">.</span>
       </h1>
-      <p>Active and verified records are available in signup and profile dropdowns.</p>
+      <p>Active and verified records are available in signup, profile dropdowns, and note uploads.</p>
     </div>
   </div>
   <form method="post"
@@ -22,7 +22,7 @@
       {% if resource.key == "referral_codes" %}
         {{ field('code', 'Referral code', required=true, maxlength=40, placeholder='e.g. NOTO50') }}
         {{ field('description', 'Description', maxlength=255, placeholder='e.g. Spring 2026 launch bonus') }}
-        {{ field('bonus_amount', 'Bonus amount (৳)', type='number', placeholder='50') }}
+        {{ field('bonus_amount', 'Bonus amount (BDT)', type='number', placeholder='50') }}
         {{ field('max_uses', 'Max uses (optional)', type='number', placeholder='Leave blank for unlimited') }}
       {% else %}
         {% if resource.key == "study_levels" %}
@@ -49,6 +49,10 @@
           {{ field('subtitle', 'Subtitle', maxlength=200, placeholder='e.g. Undergraduate, Graduate & Masters') }}
           {{ field('badge', 'Badge', maxlength=80, placeholder='e.g. Higher Ed') }}
           {{ field('sort_order', 'Sort order', type='number', placeholder='0') }}
+        {% elif resource.key == "document_types" %}
+          {{ field('slug', 'Slug', maxlength=60, placeholder='Auto-generated if empty (e.g. lecture_notes)') }}
+          {{ field('description', 'Description', maxlength=255, placeholder='e.g. Class lecture slides and chapter summaries') }}
+          {{ field('sort_order', 'Sort order', type='number', placeholder='0') }}
         {% elif resource.key == "institutions" %}
           {{ field('short_name', 'Short name', maxlength=50, placeholder='e.g. NSU') }}
           {{ field('slug', 'Slug', maxlength=80, placeholder='Auto-generated if empty') }}
@@ -56,7 +60,7 @@
           {{ field('location', 'Location', maxlength=150, placeholder='e.g. Bashundhara, Dhaka') }}
           <div class="field full-width">
             <label for="logo">Logo</label>
-            <div class="profile-photo-field">
+            <div class="profile-photo-field filament-upload" data-paste-upload>
               <div class="profile-photo-preview">
                 <img data-photo-preview
                      {% if logo_url %}src="{{ logo_url }}"{% else %}hidden{% endif %}
@@ -67,13 +71,33 @@
                       {% if logo_url %}hidden{% endif %}>{{ icon("grid") }}</span>
               </div>
               <div class="profile-photo-control">
-                <input id="logo"
-                       type="file"
-                       name="logo"
-                       accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
-                       data-photo-upload
-                       aria-describedby="logo_help">
-                <small id="logo_help">JPG, PNG or WebP, up to {{ logo_max_mb }} MB. Leave empty to keep the current logo.</small>
+                <div class="paste-dropzone" tabindex="0" data-paste-dropzone>
+                  <div class="paste-dropzone-header">
+                    <p class="paste-dropzone-title">
+                      <strong>Copy image from Google</strong> &amp; press <kbd>Ctrl+V</kbd> anywhere, or drag &amp; drop
+                    </p>
+                    <button type="button"
+                            class="button button-secondary button-small"
+                            data-paste-clipboard-btn>Paste Copied Image</button>
+                  </div>
+                  <input id="logo"
+                         type="file"
+                         name="logo"
+                         accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                         data-photo-upload
+                         aria-describedby="logo_help">
+                </div>
+                <div class="paste-url-row">
+                  <input type="url"
+                         name="logo_url"
+                         value=""
+                         placeholder="Optional: or paste direct image URL (https://...)"
+                         aria-label="Logo image URL"
+                         data-logo-url-input>
+                </div>
+                <small id="logo_help" data-paste-status>
+                  Right-click any logo on Google → Copy image → click "Paste Copied Image" or press Ctrl+V. JPG, PNG or WebP up to {{ logo_max_mb }} MB.
+                </small>
               </div>
             </div>
           </div>

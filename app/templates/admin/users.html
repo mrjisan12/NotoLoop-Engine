@@ -34,6 +34,7 @@
       <table>
         <thead>
           <tr>
+            <th>ID</th>
             <th>Member</th>
             <th>Roles</th>
             <th>Status</th>
@@ -44,6 +45,7 @@
         <tbody>
           {% for user in users %}
             <tr>
+              <td class="text-muted nowrap"><code>#{{ user.id }}</code></td>
               <td>
                 <div class="person">
                   <span class="avatar">{{ user.full_name[:1]|upper }}</span>
@@ -79,14 +81,6 @@
               <td class="text-muted nowrap">{{ user.created_at.strftime("%d %b %Y") }}</td>
               <td>
                 <div class="row-actions">
-                  {% if can(admin_user, "profiles:update", user) and user.is_verified and not user.is_profile_approved and user.profile %}
-                    <form method="post"
-                          action="{{ url_for('admin_user_approve_profile', user_id=user.id) }}">
-                      {{ csrf() }}
-                      <button class="button button-primary button-small"
-                              type="submit">Approve</button>
-                    </form>
-                  {% endif %}
                   {% if can(admin_user, "profiles:update", user) and (user.profile or is_super_admin(admin_user)) %}
                     <a class="button button-ghost button-small"
                        href="{{ url_for('admin_user_profile', user_id=user.id) }}">Profile</a>
@@ -109,7 +103,7 @@
             </tr>
           {% else %}
             <tr>
-              <td colspan="5">
+              <td colspan="6">
                 <div class="empty-state">
                   {{ icon("users") }}
                   <h3>No users found</h3>

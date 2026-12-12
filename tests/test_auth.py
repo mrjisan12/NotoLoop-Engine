@@ -24,7 +24,7 @@ SIGNUP = {
     "email": "student@example.com",
     "password": "Student-password-123",
     "confirm_password": "Student-password-123",
-    "referral_code": "NOTO50",
+    "referral_code": "NOTOFREE",
     "study_level": "university",
     "institution_slug": "nsu",
 }
@@ -91,12 +91,21 @@ async def add_moderator(context):
 
 
 async def test_signup_otp_welcome_email_login_refresh_logout_and_me(auth_app):
-    # 1. Signup requires matching confirm_password and valid referral_code.
+    # 1. Signup requires matching confirm_password; non-NOTOFREE referral triggers BDT 100 fee.
     mismatch = await register(auth_app, confirm_password="Different-password-123")
     assert mismatch.status_code == 422
 
-    bad_ref = await register(auth_app, referral_code="INVALID999")
-    assert bad_ref.status_code == 400
+    paid_ref = await register(
+        auth_app,
+        username="Paid_Candidate",
+        email="paid_candidate@example.com",
+        referral_code="INVALID999",
+    )
+    assert paid_ref.status_code == 201
+    paid_data = paid_ref.json()["data"]
+    assert paid_data["payment_required"] is True
+    assert paid_data["signup_fee_amount"] == 100
+    assert paid_data["registration_payment_status"] == "payment_required"
 
     res = await register(
         auth_app,
@@ -127,12 +136,15 @@ async def test_signup_otp_welcome_email_login_refresh_logout_and_me(auth_app):
     wrong_otp = await verify_student_otp(auth_app, email="student@example.com", otp="000000" if otp != "000000" else "111111")
     assert wrong_otp.status_code == 400
 
-    # Valid OTP verifies account, credits referral bonus, sends welcome email, and issues tokens.
+    # Valid OTP verifies account, sends welcome email, and issues tokens for NOTOFREE.
     verified = await verify_student_otp(auth_app, email="student@example.com", otp=otp)
     assert verified.status_code == 200, verified.text
     verify_data = verified.json()["data"]
     assert verify_data["user"]["is_verified"] is True
-    assert verify_data["user"]["profile"]["wallet_balance"] == 50
+    assert verify_data["payment_required"] is False
+    assert verify_data["signup_fee_amount"] == 0
+    assert verify_data["registration_payment_status"] == "free"
+    assert verify_data["user"]["profile"]["wallet_balance"] == 0
     assert verify_data["user"]["profile_completion"]["percentage"] == 0
     assert verify_data["user"]["profile_completion"]["is_store_public"] is False
     assert any(
@@ -144,7 +156,7 @@ async def test_signup_otp_welcome_email_login_refresh_logout_and_me(auth_app):
         user = await get_user(db, user_data["id"])
         assert user.password.startswith("$2b$")
         assert await verify_password(SIGNUP["password"], user.password)
-        ref = await db.scalar(select(ReferralCode).where(ReferralCode.code == "NOTO50"))
+        ref = await db.scalar(select(ReferralCode).where(ReferralCode.code == "NOTOFREE"))
         assert ref.used_count == 1
 
     # Login returns access + refresh tokens and sets refresh cookie.
@@ -159,7 +171,7 @@ async def test_signup_otp_welcome_email_login_refresh_logout_and_me(auth_app):
     )
     assert me.status_code == 200
     assert me.json()["data"]["id"] == user_data["id"]
-    assert me.json()["data"]["profile_completion"]["total_count"] == 6
+    assert me.json()["data"]["profile_completion"]["total_count"] == 5
 
     # Refresh rotates refresh token and revokes the previous one.
     refreshed = await auth_app.client.post(
@@ -263,27 +275,21 @@ async def test_resend_otp_cooldown_and_forgot_reset_password_flow(auth_app, monk
 
 async def test_referral_code_limits_and_expiry(auth_app):
     async with auth_app.factory() as db:
-        db.add(
-            ReferralCode(
-                code="LIMITED1",
-                bonus_amount=25,
-                max_uses=1,
-                used_count=1,
-                is_active=True,
-            )
-        )
-        db.add(
-            ReferralCode(
-                code="EXPIRED1",
-                bonus_amount=25,
-                expires_at=datetime.now(UTC) - timedelta(days=1),
-                is_active=True,
-            )
-        )
+        notofree = await db.scalar(select(ReferralCode).where(ReferralCode.code == "NOTOFREE"))
+        notofree.max_uses = 1
+        notofree.used_count = 1
         await db.commit()
 
-    assert (await register(auth_app, referral_code="LIMITED1")).status_code == 400
-    assert (await register(auth_app, referral_code="EXPIRED1")).status_code == 400
+    assert (await register(auth_app, referral_code="NOTOFREE")).status_code == 400
+
+    async with auth_app.factory() as db:
+        notofree = await db.scalar(select(ReferralCode).where(ReferralCode.code == "NOTOFREE"))
+        notofree.max_uses = None
+        notofree.used_count = 0
+        notofree.expires_at = datetime.now(UTC) - timedelta(days=1)
+        await db.commit()
+
+    assert (await register(auth_app, referral_code="NOTOFREE")).status_code == 400
 
 
 @pytest.mark.parametrize(
@@ -392,12 +398,14 @@ async def test_seeder_is_idempotent_and_does_not_reset_password(auth_app):
     async with auth_app.factory() as db:
         user = await get_user(db, auth_app.admin_id)
         original = user.password
+        before_permissions = await db.scalar(select(func.count()).select_from(Permission))
+        assert before_permissions == 49
         await seed_initial_data(db)
         assert user.password == original
         assert await db.scalar(select(func.count()).select_from(User)) == 1
         assert await db.scalar(select(func.count()).select_from(Role)) == 3
-        assert await db.scalar(select(func.count()).select_from(Permission)) == 36
-        assert await db.scalar(select(func.count()).select_from(ReferralCode)) == 1
+        assert await db.scalar(select(func.count()).select_from(Permission)) == before_permissions
+        assert await db.scalar(select(func.count()).select_from(ReferralCode)) == 2
 
 
 async def test_authentication_attempts_are_limited(auth_app, monkeypatch):
@@ -429,7 +437,6 @@ async def test_admin_profile_approval_sends_notification_email(auth_app):
             "_profile_form": "1",
             "department": "CSE",
             "academic_year": "3rd Year",
-            "student_id_number": "2023-1-60-112",
             "store_name": "Test Hub",
             "store_slug": "test_hub",
             "store_bio": "Top notes",

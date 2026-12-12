@@ -21,7 +21,9 @@ async def roles(
     q: str = Query(default="", max_length=100),
     page: int = Query(default=1, ge=1),
 ):
-    records, pages, count = await list_page(db, Role, [Role.name, Role.display_name], q, page)
+    records, pages, count = await list_page(
+        db, Role, [Role.name, Role.display_name, Role.description], q, page
+    )
     return render(
         request,
         "roles.html",

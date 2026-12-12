@@ -3,7 +3,19 @@ from __future__ import annotations
 from datetime import datetime
 from enum import Enum as PythonEnum
 
-from sqlalchemy import Boolean, Column, DateTime, Enum, ForeignKey, String, Table, false, func, true
+from sqlalchemy import (
+    Boolean,
+    Column,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Integer,
+    String,
+    Table,
+    false,
+    func,
+    true,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import BIGINT, Base, TimestampMixin
@@ -56,6 +68,14 @@ class User(TimestampMixin, Base):
     signup_referral_code_id: Mapped[int | None] = mapped_column(
         BIGINT, ForeignKey("referral_codes.id", ondelete="SET NULL")
     )
+    signup_fee_amount: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
+    registration_payment_status: Mapped[str] = mapped_column(
+        String(24), default="free", server_default="free", nullable=False
+    )
+    registration_payment_reference: Mapped[str | None] = mapped_column(String(120))
+    approval_email_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     roles: Mapped[list[Role]] = relationship(  # noqa: F821

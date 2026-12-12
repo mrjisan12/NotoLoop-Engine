@@ -43,6 +43,7 @@
       <table>
         <thead>
           <tr>
+            <th>ID</th>
             <th>Permission</th>
             <th>Key</th>
             <th>Module</th>
@@ -52,6 +53,7 @@
         <tbody>
           {% for permission in permissions %}
             <tr>
+              <td class="text-muted nowrap"><code>#{{ permission.id }}</code></td>
               <td>
                 <strong>{{ permission.display_name }}</strong>
               </td>
@@ -85,7 +87,7 @@
             </tr>
           {% else %}
             <tr>
-              <td colspan="4">
+              <td colspan="5">
                 <div class="empty-state">
                   {{ icon("key") }}
                   <h3>No permissions found</h3>

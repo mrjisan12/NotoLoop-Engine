@@ -34,6 +34,7 @@
       <table>
         <thead>
           <tr>
+            <th>ID</th>
             <th>Role</th>
             <th>Permissions</th>
             <th>Status</th>
@@ -43,6 +44,7 @@
         <tbody>
           {% for role in roles %}
             <tr>
+              <td class="text-muted nowrap"><code>#{{ role.id }}</code></td>
               <td>
                 <div class="person">
                   <span class="role-symbol">{{ icon("shield") }}</span>
@@ -85,7 +87,7 @@
             </tr>
           {% else %}
             <tr>
-              <td colspan="4">
+              <td colspan="5">
                 <div class="empty-state">
                   {{ icon("shield") }}
                   <h3>No roles found</h3>

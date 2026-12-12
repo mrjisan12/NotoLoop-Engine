@@ -1,0 +1,173 @@
+{% extends "admin/base.html" %}
+{% from 'components/forms.html' import csrf with context %}
+{% block content %}
+  {% set st_lower = (note.status or '')|lower %}
+  <a class="back-link" href="{{ url_for('admin_notes') }}">← Back to notes</a>
+  <div class="page-heading">
+    <div>
+      <span class="eyebrow">NOTE REVIEW &amp; MODERATION</span>
+      <h1>
+        {{ note.title }}<span class="heading-dot">.</span>
+      </h1>
+      <p>{{ note.course_code or "General" }} · {{ note.doc_type }} · Uploaded by {{ note.seller.full_name }} (@{{ note.seller.username }})</p>
+    </div>
+    <div class="badge-list">
+      <span class="badge {% if st_lower == 'published' %}badge-green{% elif st_lower == 'rejected' %}badge-rose{% elif st_lower in ['in review', 'in_review'] %}badge-amber{% else %}badge-neutral{% endif %}">
+        {{ note.status|replace('_', ' ')|title }}
+      </span>
+      {% if note.file_key %}
+        <a class="button button-primary button-small"
+           href="{{ url_for('admin_note_download', resource_id=note.id) }}"
+           target="_blank"
+           rel="noopener">Open Master PDF ↗</a>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="form-layout">
+    <section class="panel form-panel">
+      <div class="section-title">
+        <h2>Master PDF &amp; Note Details</h2>
+        <p>Inspect the submitted PDF document and verify metadata before approving.</p>
+      </div>
+
+      <div class="detail-meta-grid">
+        <div>
+          <small class="text-muted">Price</small>
+          <strong>{{ note.price }} BDT</strong>
+        </div>
+        <div>
+          <small class="text-muted">Pages</small>
+          <strong>{{ note.page_count or "—" }} pages</strong>
+        </div>
+        <div>
+          <small class="text-muted">Institution</small>
+          <strong>{{ note.institution.name if note.institution else "—" }}</strong>
+        </div>
+        <div>
+          <small class="text-muted">Study Level</small>
+          <strong>{{ note.study_level.name if note.study_level else "—" }}</strong>
+        </div>
+        <div>
+          <small class="text-muted">File Name</small>
+          <strong>{{ note.file_original_name or "—" }}</strong>
+        </div>
+        <div>
+          <small class="text-muted">Sales / Downloads</small>
+          <strong>{{ note.sales_count }} / {{ note.downloads_count }}</strong>
+        </div>
+      </div>
+
+      {% if note.description %}
+        <div class="section-title section-divider">
+          <h2>Description</h2>
+          <p>{{ note.description }}</p>
+        </div>
+      {% endif %}
+
+      {% if whats_included %}
+        <div class="section-title section-divider">
+          <h2>What's included</h2>
+          <ul class="checklist">
+            {% for entry in whats_included %}
+              <li class="done">
+                <span class="check-dot">{{ icon("check") }}</span>
+                <span>{{ entry }}</span>
+              </li>
+            {% endfor %}
+          </ul>
+        </div>
+      {% endif %}
+
+      <div class="section-title section-divider">
+        <h2>Master PDF Content</h2>
+        <p>Review the full uploaded document below or open it in a new browser tab.</p>
+      </div>
+      {% if note.file_key %}
+        <iframe src="{{ url_for('admin_note_download', resource_id=note.id) }}"
+                class="pdf-review-frame"
+                title="Master PDF Viewer"></iframe>
+      {% else %}
+        <div class="empty-state">
+          {{ icon("note") }}
+          <h3>No PDF attached</h3>
+          <p>This listing does not have a master PDF file in storage.</p>
+        </div>
+      {% endif %}
+    </section>
+
+    <aside class="panel completion-panel">
+      <div class="section-title">
+        <span class="stat-icon">{{ icon("shield") }}</span>
+        <h2>Moderation decision</h2>
+        <p>Current status: <strong>{{ note.status|replace('_', ' ')|title }}</strong></p>
+      </div>
+
+      {% if note.rejection_reason %}
+        <div class="alert">
+          <strong>Rejection feedback:</strong> {{ note.rejection_reason }}
+        </div>
+      {% endif %}
+
+      {% if can(admin_user, "notes:update") %}
+        <div class="approval-actions">
+          {% if st_lower != 'published' %}
+            <form method="post"
+                  action="{{ url_for('admin_notes_decision', resource_id=note.id) }}"
+                  data-confirm="Approve and publish this note to the marketplace?"
+                  data-confirm-title="Approve &amp; Publish Note"
+                  data-confirm-label="Approve &amp; Publish">
+              {{ csrf() }}
+              <input type="hidden" name="action" value="approve">
+              <input type="hidden" name="return_to" value="detail">
+              <button class="button button-primary button-full" type="submit">
+                {{ icon("check") }} Approve &amp; Publish Note
+              </button>
+            </form>
+          {% endif %}
+
+          {% if st_lower == 'published' %}
+            <form method="post"
+                  action="{{ url_for('admin_notes_decision', resource_id=note.id) }}"
+                  data-confirm="Unlist this note from the public marketplace? Buyers who already purchased it will keep access."
+                  data-confirm-title="Unlist Note"
+                  data-confirm-label="Unlist Note">
+              {{ csrf() }}
+              <input type="hidden" name="action" value="unlist">
+              <input type="hidden" name="return_to" value="detail">
+              <button class="button button-secondary button-full" type="submit">
+                Unlist from Marketplace
+              </button>
+            </form>
+          {% endif %}
+
+          {% if st_lower != 'rejected' %}
+            <form method="post"
+                  action="{{ url_for('admin_notes_decision', resource_id=note.id) }}"
+                  class="reject-form"
+                  data-confirm="Reject this note and send the feedback below to the creator?"
+                  data-confirm-title="Reject Note"
+                  data-confirm-label="Reject Note"
+                  data-confirm-variant="danger">
+              {{ csrf() }}
+              <input type="hidden" name="action" value="reject">
+              <input type="hidden" name="return_to" value="detail">
+              <div class="field">
+                <label for="reason">Rejection reason</label>
+                <textarea id="reason"
+                          name="reason"
+                          rows="3"
+                          maxlength="500"
+                          required
+                          placeholder="Explain why this note needs revision...">{{ note.rejection_reason or '' }}</textarea>
+              </div>
+              <button class="button button-danger-outline button-full" type="submit">
+                Reject with Feedback
+              </button>
+            </form>
+          {% endif %}
+        </div>
+      {% endif %}
+    </aside>
+  </div>
+{% endblock %}

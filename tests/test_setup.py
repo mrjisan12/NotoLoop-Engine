@@ -7,7 +7,7 @@ from test_admin import csrf, login, moderator, post, role_id, student
 from test_profile_photos import image_bytes
 
 from app.core.config import settings
-from app.models import Institution, Permission, StudyLevel, Subject, UserProfile
+from app.models import DocumentType, Institution, Permission, StudyLevel, Subject, UserProfile
 
 API_HEADERS = {"X-API-Token": settings.API_TOKEN.get_secret_value()}
 
@@ -15,6 +15,7 @@ RESOURCES = [
     ("study-levels", "study_levels", StudyLevel),
     ("institutions", "institutions", Institution),
     ("subjects", "subjects", Subject),
+    ("document-types", "document_types", DocumentType),
 ]
 
 
@@ -32,6 +33,8 @@ async def test_setup_crud_search_activation_and_duplicates(auth_app, path, key, 
     payload = {"name": "Example Choice", "is_active": "1"}
     if model is StudyLevel:
         payload.update({"code": "example_level", "badge": "Test", "sort_order": "99"})
+    elif model is DocumentType:
+        payload.update({"description": "Sample fixed document type", "sort_order": "12"})
     elif model is Institution:
         level_id = await _university_level_id(auth_app)
         payload.update(
@@ -115,10 +118,9 @@ async def profile_records(context):
             short_name="DUT",
             is_verified=True,
         )
-        subj = Subject(name="Computer Science")
-        db.add_all([inst, subj])
+        db.add(inst)
         await db.commit()
-        return {"study_level_id": level.id, "institution_id": inst.id, "subject_id": subj.id}
+        return {"study_level_id": level.id, "institution_id": inst.id}
 
 
 async def test_profile_searchable_choices_save_reload_clear_and_protect_references(auth_app):
@@ -127,33 +129,28 @@ async def test_profile_searchable_choices_save_reload_clear_and_protect_referenc
     await login(auth_app)
     path = f"/admin/users/{record['id']}/profile"
     page = await auth_app.client.get(path)
-    assert page.text.count("data-searchable-select") == 3
+    assert page.text.count("data-searchable-select") == 2
     assert 'name="University ID"' not in page.text
     result = await post(auth_app, path, {**ids, "academic_year": "2026"})
     assert result.status_code == 303, result.text
     page = await auth_app.client.get(path)
-    for label in ["Diploma", "University of Dhaka Test (DUT)", "Computer Science"]:
+    for label in ["Diploma", "University of Dhaka Test (DUT)"]:
         assert label in page.text
     for url, field in [
         ("study-levels", "study_level_id"),
         ("institutions", "institution_id"),
-        ("subjects", "subject_id"),
     ]:
         result = await post(auth_app, f"/admin/setup/{url}/{ids[field]}/delete")
         assert result.status_code == 409 and "Deactivate it instead" in result.text
     assert (
-        await post(auth_app, path, {"study_level_id": "", "institution_id": "", "subject_id": ""})
+        await post(auth_app, path, {"study_level_id": "", "institution_id": ""})
     ).status_code == 303
     async with auth_app.factory() as db:
         profile = await db.scalar(select(UserProfile).where(UserProfile.user_id == record["id"]))
-        assert (
-            profile.study_level_id is None
-            and profile.institution_id is None
-            and profile.subject_id is None
-        )
+        assert profile.study_level_id is None and profile.institution_id is None
 
 
-@pytest.mark.parametrize(("path", "key", "model"), RESOURCES)
+@pytest.mark.parametrize(("path", "key", "model"), RESOURCES[:2])
 async def test_inactive_and_invalid_choices_cannot_be_forged(auth_app, path, key, model):
     record = await student(auth_app)
     level_id = await _university_level_id(auth_app)
@@ -172,9 +169,7 @@ async def test_inactive_and_invalid_choices_cannot_be_forged(auth_app, path, key
         db.add(inactive)
         await db.commit()
         inactive_id = inactive.id
-    field = {StudyLevel: "study_level_id", Institution: "institution_id", Subject: "subject_id"}[
-        model
-    ]
+    field = {StudyLevel: "study_level_id", Institution: "institution_id"}[model]
     await login(auth_app)
     profile_path = f"/admin/users/{record['id']}/profile"
     for invalid in [inactive_id, 999999, "not-an-id"]:
@@ -186,7 +181,7 @@ async def test_inactive_and_invalid_choices_cannot_be_forged(auth_app, path, key
         "email": "new@student.example",
         "password": "Student-password-123",
         "confirm_password": "Student-password-123",
-        "referral_code": "NOTO50",
+        "referral_code": "NOTOFREE",
         "profile": {field: inactive_id},
     }
     assert (
@@ -253,7 +248,7 @@ async def test_student_signup_accepts_active_setup_ids(auth_app):
             "email": "setup@example.com",
             "password": "Student-password-123",
             "confirm_password": "Student-password-123",
-            "referral_code": "NOTO50",
+            "referral_code": "NOTOFREE",
             "profile": ids,
         },
         headers=API_HEADERS,
@@ -415,3 +410,64 @@ async def test_logo_upload_requires_csrf_permission_and_rejects_manual_path(auth
     await login(auth_app, "moderator", "Moderator-password-123")
     assert (await upload_logo(auth_app, base, image_bytes(), level_id=level_id)).status_code == 403
     assert list((auth_app.app.state.file_storage.root / "logo").iterdir()) == []
+
+
+async def test_document_types_admin_setup_and_public_api(auth_app):
+    # 1. Public API returns seeded fixed document types in sorted order
+    initial = await auth_app.client.get("/api/v1/document-types", headers=API_HEADERS)
+    assert initial.status_code == 200, initial.text
+    items = initial.json()["data"]["items"]
+    assert [item["name"] for item in items] == [
+        "Notes",
+        "Question Bank",
+        "Past Paper",
+        "Study Guide",
+        "Formula Sheet",
+    ]
+
+    # 2. Admin creates a new fixed document type from Setup UI
+    await login(auth_app)
+    create_res = await post(
+        auth_app,
+        "/admin/setup/document-types/create",
+        {
+            "name": "Lab Report",
+            "description": "Structured engineering & science lab reports",
+            "sort_order": "6",
+            "is_active": "1",
+        },
+    )
+    assert create_res.status_code == 303, create_res.text
+
+    updated = await auth_app.client.get("/api/v1/document-types", headers=API_HEADERS)
+    assert updated.status_code == 200
+    updated_items = updated.json()["data"]["items"]
+    assert updated_items[-1]["name"] == "Lab Report"
+    assert updated_items[-1]["slug"] == "lab_report"
+
+    # 3. Resource filters & catalog accept the new admin-defined document type
+    filters_res = await auth_app.client.get("/api/v1/resources/filters", headers=API_HEADERS)
+    assert filters_res.status_code == 200
+    assert any(dt["value"] == "Lab Report" for dt in filters_res.json()["data"]["doc_types"])
+
+    catalog_res = await auth_app.client.get(
+        "/api/v1/resources?doc_type=Lab+Report", headers=API_HEADERS
+    )
+    assert catalog_res.status_code == 200
+
+    # 4. Deactivating hides it from the public fixed selection list
+    lab_id = updated_items[-1]["id"]
+    toggle_res = await post(
+        auth_app,
+        f"/admin/setup/document-types/{lab_id}/edit",
+        {
+            "name": "Lab Report",
+            "slug": "lab_report",
+            "description": "Structured engineering & science lab reports",
+            "sort_order": "6",
+            "is_active": "0",
+        },
+    )
+    assert toggle_res.status_code == 303
+    after_disable = await auth_app.client.get("/api/v1/document-types", headers=API_HEADERS)
+    assert all(item["name"] != "Lab Report" for item in after_disable.json()["data"]["items"])

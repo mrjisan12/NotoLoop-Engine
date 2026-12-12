@@ -1,14 +1,15 @@
-from fastapi import APIRouter, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, BackgroundTasks, File, HTTPException, Query, UploadFile
 from fastapi.responses import JSONResponse
 
 from app.api.auth import CurrentStudent, OptionalStudent
-from app.api.dependencies import ApiStorage, DBSession
+from app.api.dependencies import ApiStorage, DBSession, EmailService
 from app.core.responses import response
 from app.schemas.response import ApiResponse
 from app.schemas.users import (
     PayoutUpdateInput,
     ProfileMediaRead,
     StoreSetupInput,
+    StoreVisibilityInput,
     StudentProfileDetailRead,
     StudentProfileUpdateInput,
     UsernameCheckRead,
@@ -18,6 +19,7 @@ from app.services.users import (
     check_username_availability,
     setup_student_store,
     submit_profile_for_approval,
+    update_store_visibility,
     update_student_payout,
     update_student_profile,
     upload_profile_image,
@@ -45,12 +47,21 @@ async def get_my_profile(user: CurrentStudent, storage: ApiStorage) -> JSONRespo
 @router.patch("/me/profile", response_model=ApiResponse[StudentProfileDetailRead])
 async def patch_my_profile(
     payload: StudentProfileUpdateInput,
+    background_tasks: BackgroundTasks,
     user: CurrentStudent,
     db: DBSession,
+    email_sender: EmailService,
     storage: ApiStorage,
 ) -> JSONResponse:
     """Update student academic and personal profile details."""
-    data = await update_student_profile(db, user, payload, storage)
+    data = await update_student_profile(
+        db,
+        user,
+        payload,
+        storage,
+        email_sender=email_sender,
+        background_tasks=background_tasks,
+    )
     return response(
         True, "Profile updated", 200, data, headers={"Cache-Control": "no-store"}
     )
@@ -58,8 +69,10 @@ async def patch_my_profile(
 
 @router.post("/me/avatar", response_model=ApiResponse[ProfileMediaRead])
 async def upload_my_avatar(
+    background_tasks: BackgroundTasks,
     user: CurrentStudent,
     db: DBSession,
+    email_sender: EmailService,
     storage: ApiStorage,
     avatar: UploadFile | None = File(default=None),
     file: UploadFile | None = File(default=None),
@@ -69,7 +82,15 @@ async def upload_my_avatar(
     if upload is None or not upload.filename:
         raise HTTPException(422, "Choose an image file using the avatar or file field.")
     try:
-        data = await upload_profile_image(db, user, upload, storage, kind="avatar")
+        data = await upload_profile_image(
+            db,
+            user,
+            upload,
+            storage,
+            kind="avatar",
+            email_sender=email_sender,
+            background_tasks=background_tasks,
+        )
     finally:
         await upload.close()
     return response(True, "Profile avatar uploaded", 200, data)
@@ -77,8 +98,10 @@ async def upload_my_avatar(
 
 @router.post("/me/store-banner", response_model=ApiResponse[ProfileMediaRead])
 async def upload_my_store_banner(
+    background_tasks: BackgroundTasks,
     user: CurrentStudent,
     db: DBSession,
+    email_sender: EmailService,
     storage: ApiStorage,
     banner: UploadFile | None = File(default=None),
     file: UploadFile | None = File(default=None),
@@ -88,7 +111,15 @@ async def upload_my_store_banner(
     if upload is None or not upload.filename:
         raise HTTPException(422, "Choose an image file using the banner or file field.")
     try:
-        data = await upload_profile_image(db, user, upload, storage, kind="store_banner")
+        data = await upload_profile_image(
+            db,
+            user,
+            upload,
+            storage,
+            kind="store_banner",
+            email_sender=email_sender,
+            background_tasks=background_tasks,
+        )
     finally:
         await upload.close()
     return response(True, "Store banner uploaded", 200, data)
@@ -97,12 +128,21 @@ async def upload_my_store_banner(
 @router.put("/me/payout", response_model=ApiResponse[StudentProfileDetailRead])
 async def put_my_payout(
     payload: PayoutUpdateInput,
+    background_tasks: BackgroundTasks,
     user: CurrentStudent,
     db: DBSession,
+    email_sender: EmailService,
     storage: ApiStorage,
 ) -> JSONResponse:
     """Save or update receiving payment account (bKash, Nagad, or Bank Account)."""
-    data = await update_student_payout(db, user, payload, storage)
+    data = await update_student_payout(
+        db,
+        user,
+        payload,
+        storage,
+        email_sender=email_sender,
+        background_tasks=background_tasks,
+    )
     return response(
         True, "Payout account updated", 200, data, headers={"Cache-Control": "no-store"}
     )
@@ -111,28 +151,58 @@ async def put_my_payout(
 @router.post("/me/store", response_model=ApiResponse[StudentProfileDetailRead])
 async def setup_my_store(
     payload: StoreSetupInput,
+    background_tasks: BackgroundTasks,
     user: CurrentStudent,
     db: DBSession,
+    email_sender: EmailService,
     storage: ApiStorage,
 ) -> JSONResponse:
     """Configure or activate the student's store (and optional payout wallet/bank)."""
-    data = await setup_student_store(db, user, payload, storage)
+    data = await setup_student_store(
+        db,
+        user,
+        payload,
+        storage,
+        email_sender=email_sender,
+        background_tasks=background_tasks,
+    )
     return response(
         True, "Store details saved", 200, data, headers={"Cache-Control": "no-store"}
     )
 
 
-@router.post("/me/submit-approval", response_model=ApiResponse[StudentProfileDetailRead])
-async def submit_my_profile_for_approval(
+@router.patch("/me/store/visibility", response_model=ApiResponse[StudentProfileDetailRead])
+async def patch_my_store_visibility(
+    payload: StoreVisibilityInput,
     user: CurrentStudent,
     db: DBSession,
     storage: ApiStorage,
 ) -> JSONResponse:
-    """Submit a 100%-completed profile for admin review and approval."""
-    data = await submit_profile_for_approval(db, user, storage)
+    """Publish or unpublish the authenticated student's storefront."""
+    data = await update_store_visibility(db, user, payload, storage)
+    msg = "Storefront published" if payload.is_store_published else "Storefront unpublished"
+    return response(True, msg, 200, data, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/me/submit-approval", response_model=ApiResponse[StudentProfileDetailRead])
+async def submit_my_profile_for_approval(
+    background_tasks: BackgroundTasks,
+    user: CurrentStudent,
+    db: DBSession,
+    email_sender: EmailService,
+    storage: ApiStorage,
+) -> JSONResponse:
+    """Verify 100% profile completion and ensure automatic profile approval."""
+    data = await submit_profile_for_approval(
+        db,
+        user,
+        storage,
+        email_sender=email_sender,
+        background_tasks=background_tasks,
+    )
     return response(
         True,
-        "Profile submitted for admin approval",
+        "Profile approved",
         200,
         data,
         headers={"Cache-Control": "no-store"},

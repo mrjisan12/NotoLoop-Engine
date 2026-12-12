@@ -3,25 +3,30 @@
 from app.models.profile import UserProfile
 from app.models.rbac import Permission, Role, role_permissions
 from app.models.referral import ReferralCode
-from app.models.setup import Institution, StudyLevel, Subject
+from app.models.setup import DocumentType, Institution, StudyLevel, Subject
 from app.models.store import (
     ResourceDocType,
+    ResourcePurchase,
     ResourceStatus,
     StoreFollow,
     StoreMessage,
     StoreResource,
     StoreReview,
+    WithdrawalRequest,
+    WithdrawalStatus,
 )
 from app.models.user import RefreshToken, User, UserStatus, user_roles
 from app.models.verification import EmailVerification, VerificationPurpose
 
 __all__ = [
+    "DocumentType",
     "EmailVerification",
     "Institution",
     "Permission",
     "ReferralCode",
     "RefreshToken",
     "ResourceDocType",
+    "ResourcePurchase",
     "ResourceStatus",
     "Role",
     "StoreFollow",
@@ -34,6 +39,8 @@ __all__ = [
     "UserProfile",
     "UserStatus",
     "VerificationPurpose",
+    "WithdrawalRequest",
+    "WithdrawalStatus",
     "role_permissions",
     "user_roles",
 ]

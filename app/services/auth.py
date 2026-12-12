@@ -3,7 +3,7 @@ import re
 import secrets
 from datetime import UTC, datetime, timedelta
 
-from fastapi import HTTPException
+from fastapi import BackgroundTasks, HTTPException
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -39,6 +39,7 @@ from app.schemas.auth import (
 )
 from app.services.email import (
     EmailSender,
+    dispatch_email,
     send_password_reset_otp_email,
     send_registration_success_email,
     send_signup_otp_email,
@@ -129,14 +130,33 @@ async def _issue_token_pair(db: AsyncSession, user: User) -> tuple[str, str]:
     return access_token, raw_refresh
 
 
+FREE_SIGNUP_REFERRAL_CODE = "NOTOFREE"
+SIGNUP_FEE_BDT = 100
+
+
 async def signup_student(
-    db: AsyncSession, payload: SignupInput, email_sender: EmailSender
-) -> tuple[User, ReferralCode]:
+    db: AsyncSession,
+    payload: SignupInput,
+    email_sender: EmailSender,
+    *,
+    background_tasks: BackgroundTasks | None = None,
+) -> tuple[User, ReferralCode | None]:
     role = await db.scalar(select(Role).where(Role.name == "student", Role.is_active.is_(True)))
     if role is None:
         raise HTTPException(503, "Student registration is unavailable. Run the initial seeder.")
 
-    referral = await validate_signup_referral_code(db, payload.referral_code)
+    normalized_code = (payload.referral_code or "").strip().upper()
+    if normalized_code == FREE_SIGNUP_REFERRAL_CODE:
+        referral: ReferralCode | None = await validate_signup_referral_code(
+            db, FREE_SIGNUP_REFERRAL_CODE
+        )
+        signup_fee_amount = 0
+        registration_payment_status = "free"
+    else:
+        referral = None
+        signup_fee_amount = SIGNUP_FEE_BDT
+        registration_payment_status = "payment_required"
+
     profile_values = await validated_profile_values(db, payload.profile) if payload.profile else {}
 
     existing_by_email = await db.scalar(user_query().where(User.email == payload.email))
@@ -156,7 +176,9 @@ async def signup_student(
         existing_by_email.full_name = payload.full_name
         existing_by_email.phone_no = payload.phone_no
         existing_by_email.password = await hash_password(payload.password)
-        existing_by_email.signup_referral_code_id = referral.id
+        existing_by_email.signup_referral_code_id = referral.id if referral else None
+        existing_by_email.signup_fee_amount = signup_fee_amount
+        existing_by_email.registration_payment_status = registration_payment_status
         existing_by_email.status = UserStatus.PENDING
         if existing_by_email.profile is None:
             existing_by_email.profile = UserProfile(**profile_values)
@@ -184,7 +206,9 @@ async def signup_student(
             is_profile_approved=False,
             profile_approval_status="incomplete",
             referral_code=secrets.token_hex(6).upper(),
-            signup_referral_code_id=referral.id,
+            signup_referral_code_id=referral.id if referral else None,
+            signup_fee_amount=signup_fee_amount,
+            registration_payment_status=registration_payment_status,
             roles=[role],
             profile=UserProfile(**profile_values),
         )
@@ -193,9 +217,6 @@ async def signup_student(
     try:
         await db.flush()
         otp = await _create_otp_record(db, user, VerificationPurpose.SIGNUP)
-        await send_signup_otp_email(
-            email_sender, to_email=user.email, full_name=user.full_name, otp=otp
-        )
         await db.commit()
     except IntegrityError:
         await db.rollback()
@@ -204,6 +225,14 @@ async def signup_student(
         await db.rollback()
         raise
 
+    await dispatch_email(
+        background_tasks,
+        send_signup_otp_email,
+        email_sender,
+        to_email=user.email,
+        full_name=user.full_name,
+        otp=otp,
+    )
     return await get_user(db, user.id), referral
 
 
@@ -237,8 +266,12 @@ async def _verify_otp_record(
 
 
 async def verify_signup_otp(
-    db: AsyncSession, payload: VerifyOtpInput, email_sender: EmailSender
-) -> tuple[User, str, str]:
+    db: AsyncSession,
+    payload: VerifyOtpInput,
+    email_sender: EmailSender,
+    *,
+    background_tasks: BackgroundTasks | None = None,
+) -> tuple[User, str | None, str | None]:
     user, _ = await _verify_otp_record(db, str(payload.email), payload.otp, VerificationPurpose.SIGNUP)
     if user.is_verified:
         raise HTTPException(400, "Email is already verified")
@@ -246,8 +279,6 @@ async def verify_signup_otp(
     now = datetime.now(UTC)
     user.is_verified = True
     user.email_verified_at = now
-    user.status = UserStatus.ACTIVE
-    user.last_login_at = now
 
     if user.signup_referral_code_id is not None:
         referral = await db.get(ReferralCode, user.signup_referral_code_id)
@@ -262,11 +293,23 @@ async def verify_signup_otp(
             EmailVerification.purpose == VerificationPurpose.SIGNUP,
         )
     )
+
+    if user.registration_payment_status not in {"free", "paid"}:
+        user.status = UserStatus.PENDING
+        await db.commit()
+        return await get_user(db, user.id), None, None
+
+    user.status = UserStatus.ACTIVE
+    user.last_login_at = now
     access_token, raw_refresh = await _issue_token_pair(db, user)
 
     try:
-        await send_registration_success_email(
-            email_sender, to_email=user.email, full_name=user.full_name
+        await dispatch_email(
+            background_tasks,
+            send_registration_success_email,
+            email_sender,
+            to_email=user.email,
+            full_name=user.full_name,
         )
     except HTTPException:
         # Verification already committed; don't block login if welcome email fails transiently.
@@ -338,6 +381,11 @@ async def login_student(db: AsyncSession, identifier: str, password: str) -> tup
         raise HTTPException(
             403,
             "Email not verified. Please verify your account with the 6-digit OTP.",
+        )
+    if user.registration_payment_status not in {"free", "paid"}:
+        raise HTTPException(
+            402,
+            f"Registration payment of BDT {user.signup_fee_amount or SIGNUP_FEE_BDT} is required before you can sign in.",
         )
     if not is_enabled(user):
         raise HTTPException(403, "Your account is inactive or suspended. Contact support.")
@@ -452,6 +500,10 @@ def public_user(user: User, storage: FileStorage | None = None) -> UserRead:
         referral_code=user.referral_code,
         referred_by_user_id=user.referred_by_user_id,
         signup_referral_code_id=user.signup_referral_code_id,
+        signup_fee_amount=user.signup_fee_amount,
+        registration_payment_status=user.registration_payment_status,
+        registration_payment_reference=user.registration_payment_reference,
+        approval_email_sent_at=user.approval_email_sent_at,
         email_verified_at=user.email_verified_at,
         last_login_at=user.last_login_at,
         created_at=user.created_at,

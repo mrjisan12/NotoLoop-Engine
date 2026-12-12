@@ -33,9 +33,14 @@ async def list_page(
 ):
     """Apply consistent search and pagination, retaining any eager-loading options."""
     filters = list(extra_filters)
-    if query:
-        filters.append(or_(*(column.ilike(f"%{query}%") for column in search_columns)))
-    count = await db.scalar(select(func.count()).select_from(model).where(*filters))
+    cleaned_q = (query or "").strip()
+    if cleaned_q:
+        search_clauses = [column.ilike(f"%{cleaned_q}%") for column in search_columns]
+        numeric_q = cleaned_q.lstrip("#")
+        if numeric_q.isdigit():
+            search_clauses.append(model.id == int(numeric_q))
+        filters.append(or_(*search_clauses))
+    count = int((await db.scalar(select(func.count()).select_from(model).where(*filters))) or 0)
     if statement is None:
         statement = select(model)
     records = (

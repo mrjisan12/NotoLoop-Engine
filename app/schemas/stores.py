@@ -32,6 +32,14 @@ class PopularStoresListData(BaseModel):
     items: list[StoreCardRead]
 
 
+class AllStoresListData(BaseModel):
+    total: int
+    page: int
+    limit: int
+    pages: int
+    items: list[StoreCardRead]
+
+
 class StoreProfilePublicRead(StoreCardRead):
     owner_name: str
     focus_courses: list[str] = Field(default_factory=list)
@@ -72,6 +80,7 @@ class StoreResourceListData(BaseModel):
 
 class StoreReviewRead(BaseModel):
     id: int
+    reviewer_user_id: int | None = None
     reviewer_name: str
     reviewer_institution: str | None = None
     resource_id: int | None = None
@@ -97,6 +106,26 @@ class StoreReviewListData(BaseModel):
     limit: int
     total_pages: int
     items: list[StoreReviewRead]
+
+
+class StoreReviewCreateInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    rating: int = Field(ge=1, le=5)
+    comment: str = Field(min_length=5, max_length=2000)
+
+
+class StoreReviewUpdateInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    rating: int | None = Field(default=None, ge=1, le=5)
+    comment: str | None = Field(default=None, min_length=5, max_length=2000)
+
+
+class StoreReviewMutationResponseRead(BaseModel):
+    store_username: str
+    summary: StoreReviewsSummaryRead
+    review: StoreReviewRead
 
 
 class StoreFollowStateRead(BaseModel):

@@ -7,7 +7,7 @@
       <h1>
         {{ resource.title }}<span class="heading-dot">.</span>
       </h1>
-      <p>Manage the choices available on signup and user profiles.</p>
+      <p>Manage the choices available on signup, user profiles, and note uploads.</p>
     </div>
     {% if can(admin_user, resource.key ~ ":create") %}
       <a class="button button-primary"
@@ -24,13 +24,26 @@
         <div class="row-actions">
           {% for key, label in [('all', 'All'), ('pending', 'Pending Approval'), ('verified', 'Verified'), ('inactive', 'Inactive')] %}
             <a class="button button-small {{ 'button-primary' if status_filter == key else 'button-secondary' }}"
-               href="{{ url_for('admin_institutions') }}?status={{ key }}{% if q %}&q={{ q|urlencode }}{% endif %}">{{ label }}</a>
+               href="{{ url_for('admin_institutions') }}?status={{ key }}{% if study_level_filter %}&study_level_id={{ study_level_filter }}{% endif %}{% if q %}&q={{ q|urlencode }}{% endif %}">{{ label }}</a>
           {% endfor %}
         </div>
       {% endif %}
       <form class="search-form" method="get">
         {% if resource.key == "institutions" and status_filter and status_filter != "all" %}
           <input type="hidden" name="status" value="{{ status_filter }}">
+        {% endif %}
+        {% if resource.key == "institutions" %}
+          <select name="study_level_id"
+                  aria-label="Filter by study level"
+                  onchange="this.form.submit()">
+            <option value="">All study levels</option>
+            {% for level in study_levels %}
+              <option value="{{ level.id }}"
+                      {% if study_level_filter == level.id %}selected{% endif %}>
+                {{ level.name }}
+              </option>
+            {% endfor %}
+          </select>
         {% endif %}
         {{ icon("search") }}
         <input type="search"
@@ -46,16 +59,21 @@
       <table>
         <thead>
           <tr>
+            <th>ID</th>
             {% if resource.key == "referral_codes" %}
               <th>Code</th>
               <th>Description</th>
-              <th>Bonus (৳)</th>
+              <th>Bonus (BDT)</th>
               <th>Uses</th>
             {% else %}
               <th>Name</th>
               {% if resource.key == "study_levels" %}
                 <th>Code</th>
                 <th>Badge</th>
+              {% elif resource.key == "document_types" %}
+                <th>Slug</th>
+                <th>Description</th>
+                <th>Order</th>
               {% elif resource.key == "institutions" %}
                 <th>Short Name</th>
                 <th>Study Level</th>
@@ -70,12 +88,13 @@
         <tbody>
           {% for record in records %}
             <tr>
+              <td class="text-muted nowrap"><code>#{{ record.id }}</code></td>
               {% if resource.key == "referral_codes" %}
                 <td>
                   <strong><code>{{ record.code }}</code></strong>
                 </td>
                 <td>{{ record.description or '—' }}</td>
-                <td>৳{{ record.bonus_amount }}</td>
+                <td>{{ record.bonus_amount }} BDT</td>
                 <td>{{ record.used_count }}{% if record.max_uses %} / {{ record.max_uses }}{% endif %}</td>
               {% else %}
                 <td>
@@ -91,6 +110,12 @@
                     <code>{{ record.code }}</code>
                   </td>
                   <td>{{ record.badge or '—' }}</td>
+                {% elif resource.key == "document_types" %}
+                  <td>
+                    <code>{{ record.slug }}</code>
+                  </td>
+                  <td>{{ record.description or '—' }}</td>
+                  <td>{{ record.sort_order }}</td>
                 {% elif resource.key == "institutions" %}
                   <td>{{ record.short_name or '—' }}</td>
                   <td>{{ record.study_level.name if record.study_level else '—' }}</td>
@@ -122,7 +147,10 @@
                   {% if resource.key == "institutions" and not record.is_verified and can(admin_user,
                     "institutions:approve") %}
                     <form method="post"
-                          action="{{ url_for('admin_institutions_approve', record_id=record.id) }}">
+                          action="{{ url_for('admin_institutions_approve', record_id=record.id) }}"
+                          data-confirm="Approve and verify '{{ record.name }}'?"
+                          data-confirm-title="Approve Institution"
+                          data-confirm-label="Approve">
                       {{ csrf() }}
                       <button class="button button-primary button-small"
                               type="submit">Approve</button>
@@ -147,7 +175,7 @@
             </tr>
           {% else %}
             <tr>
-              <td colspan="{{ 7 if resource.key == 'institutions' else 6 if resource.key == 'referral_codes' else 5 if resource.key == 'study_levels' else 3 }}">
+              <td colspan="{{ 8 if resource.key == 'institutions' else 7 if resource.key in ['referral_codes', 'document_types'] else 6 if resource.key == 'study_levels' else 4 }}">
                 <div class="empty-state">
                   {{ icon("grid") }}
                   <h3>No {{ resource.title|lower }} found</h3>

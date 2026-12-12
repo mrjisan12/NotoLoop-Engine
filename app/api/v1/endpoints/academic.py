@@ -1,19 +1,24 @@
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Query, Request, Response
 from fastapi.responses import JSONResponse
 
 from app.api.dependencies import ApiStorage, DBSession
+from app.core.cache import build_cache_key, cached_json_response
 from app.core.responses import response
 from app.core.security import auth_rate_limiter
 from app.schemas.response import ApiResponse
 from app.schemas.setup import (
+    DocumentTypeListData,
     InstitutionListData,
     InstitutionRead,
     InstitutionSuggestInput,
     StudyLevelListData,
+    SubjectListData,
 )
 from app.services.institutions import (
+    list_document_types,
     list_institutions,
     list_study_levels,
+    list_subjects,
     resolve_institution,
     serialize_institution,
     suggest_institution,
@@ -29,14 +34,50 @@ router = APIRouter(
 
 
 @router.get("/study-levels", response_model=ApiResponse[StudyLevelListData])
-async def get_study_levels(db: DBSession) -> JSONResponse:
+async def get_study_levels(request: Request, db: DBSession) -> Response:
     """Return all active study levels sorted for signup, profile, and filters."""
-    data = await list_study_levels(db)
-    return response(True, "Study levels retrieved", 200, data)
+    return await cached_json_response(
+        request,
+        "academic:study-levels",
+        "Study levels retrieved",
+        lambda: list_study_levels(db),
+        ttl_seconds=60,
+        max_age=0,
+        stale_while_revalidate=10,
+    )
+
+
+@router.get("/document-types", response_model=ApiResponse[DocumentTypeListData])
+async def get_document_types(request: Request, db: DBSession) -> Response:
+    """Return the fixed list of active admin-configured document types for note uploads and filters."""
+    return await cached_json_response(
+        request,
+        "academic:document-types",
+        "Document types retrieved",
+        lambda: list_document_types(db),
+        ttl_seconds=60,
+        max_age=0,
+        stale_while_revalidate=10,
+    )
+
+
+@router.get("/subjects", response_model=ApiResponse[SubjectListData])
+async def get_subjects(request: Request, db: DBSession) -> Response:
+    """Return active admin-configured subjects for note uploads and catalog filters."""
+    return await cached_json_response(
+        request,
+        "academic:subjects",
+        "Subjects retrieved",
+        lambda: list_subjects(db),
+        ttl_seconds=60,
+        max_age=0,
+        stale_while_revalidate=10,
+    )
 
 
 @router.get("/institutions", response_model=ApiResponse[InstitutionListData])
 async def get_institutions(
+    request: Request,
     db: DBSession,
     storage: ApiStorage,
     study_level: str | None = Query(default=None, max_length=30),
@@ -44,18 +85,33 @@ async def get_institutions(
     popular_only: bool = Query(default=False),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
-) -> JSONResponse:
+) -> Response:
     """Return active, verified institutions filtered by study level and search query."""
-    data = await list_institutions(
-        db,
-        storage,
-        study_level=study_level,
-        search=search,
+    cache_key = build_cache_key(
+        "academic:institutions",
+        study_level=study_level or "",
+        search=(search or "").strip().lower(),
         popular_only=popular_only,
         limit=limit,
         offset=offset,
     )
-    return response(True, "Institutions retrieved", 200, data)
+    return await cached_json_response(
+        request,
+        cache_key,
+        "Institutions retrieved",
+        lambda: list_institutions(
+            db,
+            storage,
+            study_level=study_level,
+            search=search,
+            popular_only=popular_only,
+            limit=limit,
+            offset=offset,
+        ),
+        ttl_seconds=60,
+        max_age=0,
+        stale_while_revalidate=10,
+    )
 
 
 @router.get("/institutions/{institution_id}", response_model=ApiResponse[InstitutionRead])

@@ -1,7 +1,7 @@
 from fastapi import HTTPException
 from sqlalchemy import select
 
-from app.models import Institution, StudyLevel, Subject
+from app.models import Institution, StudyLevel
 
 
 async def validated_profile_values(db, payload, current=None):
@@ -30,7 +30,6 @@ async def validated_profile_values(db, payload, current=None):
     for field, model, label in [
         ("study_level_id", StudyLevel, "study level"),
         ("institution_id", Institution, "institution"),
-        ("subject_id", Subject, "subject"),
     ]:
         selected_id = values.get(field)
         if selected_id is None:

@@ -8,9 +8,12 @@ from fastapi import HTTPException
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.cache import response_cache
 from app.models import (
+    DocumentType,
     Institution,
     ResourceDocType,
+    ResourcePurchase,
     ResourceStatus,
     StoreFollow,
     StoreMessage,
@@ -23,6 +26,7 @@ from app.models import (
 )
 from app.repositories.users import user_query
 from app.schemas.stores import (
+    AllStoresListData,
     PopularStoresListData,
     StoreCardRead,
     StoreFollowStateRead,
@@ -31,9 +35,12 @@ from app.schemas.stores import (
     StoreProfilePublicRead,
     StoreResourceListData,
     StoreResourceRead,
+    StoreReviewCreateInput,
     StoreReviewListData,
+    StoreReviewMutationResponseRead,
     StoreReviewRead,
     StoreReviewsSummaryRead,
+    StoreReviewUpdateInput,
 )
 from app.services.email import EmailSender, send_store_inquiry_email
 from app.services.storage import FileStorage
@@ -62,6 +69,42 @@ DOC_TYPE_FILTER_MAP: dict[str, tuple[str, ...]] = {
 }
 
 
+async def resolve_doc_type_filters(db: AsyncSession, raw_values: list[str]) -> list[str]:
+    """Resolve user-supplied doc_type filters against static aliases and active DocumentTypes."""
+    active_types = list(
+        (
+            await db.scalars(
+                select(DocumentType)
+                .where(DocumentType.is_active.is_(True))
+                .order_by(DocumentType.sort_order.asc(), DocumentType.name.asc())
+            )
+        ).all()
+    )
+    dynamic_map: dict[str, str] = {}
+    for dt in active_types:
+        dynamic_map[dt.name.lower()] = dt.name
+        dynamic_map[dt.slug.lower()] = dt.name
+
+    resolved: list[str] = []
+    for raw_dt in raw_values:
+        key = raw_dt.strip().lower()
+        if not key or key in {"all", "overview"}:
+            continue
+        mapped = DOC_TYPE_FILTER_MAP.get(key)
+        if mapped is None:
+            dyn_match = dynamic_map.get(key)
+            if dyn_match is None:
+                raise HTTPException(
+                    422,
+                    "Invalid doc_type filter. Use Notes, Question Banks, Guides, Question Bank, Past Paper, Study Guide, or Formula Sheet.",
+                )
+            mapped = (dyn_match,)
+        for item in mapped:
+            if item not in resolved:
+                resolved.append(item)
+    return resolved
+
+
 @dataclass(slots=True)
 class _AggregatedStoreMetrics:
     resources_count: int = 0
@@ -76,8 +119,8 @@ def _public_store_conditions():
         User.is_active.is_(True),
         User.status == UserStatus.ACTIVE,
         User.is_verified.is_(True),
-        User.is_profile_approved.is_(True),
         UserProfile.has_store.is_(True),
+        UserProfile.is_store_published.is_(True),
         UserProfile.store_slug.is_not(None),
         UserProfile.store_name.is_not(None),
     )
@@ -113,6 +156,7 @@ async def _collect_store_metrics(
         .where(
             StoreResource.seller_id.in_(seller_ids),
             StoreResource.is_active.is_(True),
+            StoreResource.deleted_at.is_(None),
             StoreResource.status == ResourceStatus.PUBLISHED.value,
         )
         .group_by(StoreResource.seller_id)
@@ -201,15 +245,15 @@ async def _resolve_public_store_user(db: AsyncSession, username: str) -> User:
     return user
 
 
-async def list_popular_stores(
+async def _fetch_filtered_store_cards(
     db: AsyncSession,
     storage: FileStorage | None = None,
     *,
     study_level: str | None = None,
     institution: str | None = None,
     search: str | None = None,
-    limit: int = 12,
-) -> PopularStoresListData:
+    sort: str = "popular",
+) -> list[StoreCardRead]:
     stmt = (
         user_query()
         .join(UserProfile, UserProfile.user_id == User.id)
@@ -238,6 +282,7 @@ async def list_popular_stores(
                 func.lower(UserProfile.store_name).like(pattern),
                 func.lower(UserProfile.store_slug).like(pattern),
                 func.lower(User.full_name).like(pattern),
+                func.lower(User.username).like(pattern),
                 func.lower(UserProfile.department).like(pattern),
                 func.lower(Institution.name).like(pattern),
             )
@@ -246,23 +291,81 @@ async def list_popular_stores(
     sellers = list((await db.scalars(stmt)).all())
     seller_ids = [seller.id for seller in sellers]
     metrics_map = await _collect_store_metrics(db, seller_ids)
-
     cards = [
         _serialize_store_card(seller, metrics_map[seller.id], storage) for seller in sellers
     ]
-    cards.sort(
-        key=lambda c: (
-            c.is_verified,
-            c.rating,
-            c.sales_count,
-            c.followers_count,
-            c.resources_count,
-        ),
-        reverse=True,
-    )
+    seller_created_map = {seller.id: seller.created_at for seller in sellers}
 
-    limited = cards[:limit]
-    return PopularStoresListData(total=len(cards), items=limited)
+    sort_key = (sort or "popular").strip().lower()
+    if sort_key == "rating":
+        cards.sort(key=lambda c: (c.rating, c.review_count, c.sales_count), reverse=True)
+    elif sort_key == "sales":
+        cards.sort(key=lambda c: (c.sales_count, c.resources_count, c.rating), reverse=True)
+    elif sort_key == "newest":
+        cards.sort(key=lambda c: (seller_created_map[c.id], c.id), reverse=True)
+    else:
+        cards.sort(
+            key=lambda c: (
+                c.is_verified,
+                c.rating,
+                c.sales_count,
+                c.followers_count,
+                c.resources_count,
+            ),
+            reverse=True,
+        )
+    return cards
+
+
+async def list_popular_stores(
+    db: AsyncSession,
+    storage: FileStorage | None = None,
+    *,
+    study_level: str | None = None,
+    institution: str | None = None,
+    search: str | None = None,
+    limit: int = 12,
+) -> PopularStoresListData:
+    cards = await _fetch_filtered_store_cards(
+        db,
+        storage,
+        study_level=study_level,
+        institution=institution,
+        search=search,
+        sort="popular",
+    )
+    return PopularStoresListData(total=len(cards), items=cards[:limit])
+
+
+async def list_all_stores(
+    db: AsyncSession,
+    storage: FileStorage | None = None,
+    *,
+    study_level: str | None = None,
+    institution: str | None = None,
+    search: str | None = None,
+    sort: str = "popular",
+    page: int = 1,
+    limit: int = 12,
+) -> AllStoresListData:
+    cards = await _fetch_filtered_store_cards(
+        db,
+        storage,
+        study_level=study_level,
+        institution=institution,
+        search=search,
+        sort=sort,
+    )
+    total = len(cards)
+    pages = max(1, (total + limit - 1) // limit)
+    offset = (page - 1) * limit
+    return AllStoresListData(
+        total=total,
+        page=page,
+        limit=limit,
+        pages=pages,
+        items=cards[offset : offset + limit],
+    )
 
 
 async def get_public_store_profile(
@@ -293,6 +396,7 @@ async def get_public_store_profile(
         .where(
             StoreResource.seller_id == seller.id,
             StoreResource.is_active.is_(True),
+            StoreResource.deleted_at.is_(None),
             StoreResource.status == ResourceStatus.PUBLISHED.value,
         )
         .group_by(StoreResource.doc_type)
@@ -342,21 +446,16 @@ async def list_store_resources(
     conditions = [
         StoreResource.seller_id == seller.id,
         StoreResource.is_active.is_(True),
+        StoreResource.deleted_at.is_(None),
         StoreResource.status == ResourceStatus.PUBLISHED.value,
     ]
 
     normalized_doc_type: str | None = None
     if doc_type and doc_type.strip():
-        key = doc_type.strip().lower()
-        if key not in {"all", "overview"}:
-            mapped = DOC_TYPE_FILTER_MAP.get(key)
-            if mapped is None:
-                raise HTTPException(
-                    422,
-                    "Invalid doc_type filter. Use Notes, Question Banks, Guides, Question Bank, Past Paper, Study Guide, or Formula Sheet.",
-                )
+        resolved_doc_types = await resolve_doc_type_filters(db, [doc_type])
+        if resolved_doc_types:
             normalized_doc_type = doc_type.strip()
-            conditions.append(StoreResource.doc_type.in_(mapped))
+            conditions.append(StoreResource.doc_type.in_(resolved_doc_types))
 
     if search and search.strip():
         pattern = f"%{search.strip().lower()}%"
@@ -482,6 +581,7 @@ async def list_store_reviews(
     items = [
         StoreReviewRead(
             id=rev.id,
+            reviewer_user_id=rev.reviewer_user_id,
             reviewer_name=rev.reviewer_name,
             reviewer_institution=rev.reviewer_institution,
             resource_id=rev.resource_id,
@@ -509,6 +609,182 @@ async def list_store_reviews(
         total_pages=total_pages,
         items=items,
     )
+
+
+async def _build_store_reviews_summary(
+    db: AsyncSession, seller_id: int
+) -> StoreReviewsSummaryRead:
+    all_ratings_rows = await db.execute(
+        select(StoreReview.rating, func.count(StoreReview.id))
+        .where(StoreReview.store_owner_id == seller_id, StoreReview.is_active.is_(True))
+        .group_by(StoreReview.rating)
+    )
+    breakdown = {star: 0 for star in (5, 4, 3, 2, 1)}
+    total_reviews = 0
+    rating_sum = 0
+    positive_count = 0
+    for rating_val, cnt in all_ratings_rows.all():
+        star = int(rating_val)
+        count_int = int(cnt)
+        if star in breakdown:
+            breakdown[star] += count_int
+        total_reviews += count_int
+        rating_sum += star * count_int
+        if star >= 4:
+            positive_count += count_int
+    avg_rating = round(rating_sum / total_reviews, 1) if total_reviews > 0 else 0.0
+    positive_pct = round((positive_count / total_reviews) * 100) if total_reviews > 0 else 0
+    return StoreReviewsSummaryRead(
+        average_rating=avg_rating,
+        total_reviews=total_reviews,
+        positive_percentage=positive_pct,
+        rating_breakdown=breakdown,
+    )
+
+
+def _serialize_store_review(rev: StoreReview) -> StoreReviewRead:
+    return StoreReviewRead(
+        id=rev.id,
+        reviewer_user_id=rev.reviewer_user_id,
+        reviewer_name=rev.reviewer_name,
+        reviewer_institution=rev.reviewer_institution,
+        resource_id=rev.resource_id,
+        resource_title=rev.resource_title or (rev.resource.title if rev.resource else None),
+        rating=rev.rating,
+        comment=rev.comment,
+        is_verified_purchase=rev.is_verified_purchase,
+        created_at=rev.created_at,
+    )
+
+
+async def create_store_review(
+    db: AsyncSession,
+    username: str,
+    payload: StoreReviewCreateInput,
+    *,
+    reviewer: User,
+) -> StoreReviewMutationResponseRead:
+    seller = await _resolve_public_store_user(db, username)
+    if seller.id == reviewer.id:
+        raise HTTPException(400, "You cannot review your own store")
+    assert seller.profile is not None
+    store_handle = seller.profile.store_slug or seller.username
+
+    existing = await db.scalar(
+        select(StoreReview).where(
+            StoreReview.store_owner_id == seller.id,
+            StoreReview.reviewer_user_id == reviewer.id,
+            StoreReview.resource_id.is_(None),
+            StoreReview.is_active.is_(True),
+        )
+    )
+    if existing is not None:
+        raise HTTPException(409, "You have already reviewed this store")
+
+    has_bought = (
+        await db.scalar(
+            select(ResourcePurchase.id)
+            .join(StoreResource, StoreResource.id == ResourcePurchase.resource_id)
+            .where(
+                ResourcePurchase.buyer_user_id == reviewer.id,
+                ResourcePurchase.status == "completed",
+                StoreResource.seller_id == seller.id,
+            )
+            .limit(1)
+        )
+    ) is not None
+
+    buyer_inst = reviewer.profile.institution if reviewer.profile else None
+    reviewer_institution = (buyer_inst.short_name or buyer_inst.name) if buyer_inst else None
+
+    review = StoreReview(
+        store_owner_id=seller.id,
+        reviewer_user_id=reviewer.id,
+        resource_id=None,
+        reviewer_name=reviewer.full_name,
+        reviewer_institution=reviewer_institution,
+        resource_title=None,
+        rating=payload.rating,
+        comment=payload.comment,
+        is_verified_purchase=has_bought,
+        is_active=True,
+    )
+    db.add(review)
+    await db.commit()
+    await db.refresh(review)
+    response_cache.invalidate_prefix("stores:popular", "resources:")
+    summary = await _build_store_reviews_summary(db, seller.id)
+    return StoreReviewMutationResponseRead(
+        store_username=store_handle,
+        summary=summary,
+        review=_serialize_store_review(review),
+    )
+
+
+async def update_store_review(
+    db: AsyncSession,
+    username: str,
+    review_id: int,
+    payload: StoreReviewUpdateInput,
+    *,
+    reviewer: User,
+) -> StoreReviewMutationResponseRead:
+    seller = await _resolve_public_store_user(db, username)
+    assert seller.profile is not None
+    store_handle = seller.profile.store_slug or seller.username
+
+    review = await db.scalar(
+        select(StoreReview).where(
+            StoreReview.id == review_id,
+            StoreReview.store_owner_id == seller.id,
+            StoreReview.is_active.is_(True),
+        )
+    )
+    if review is None:
+        raise HTTPException(404, "Store review not found")
+    if review.reviewer_user_id != reviewer.id:
+        raise HTTPException(403, "You can only edit your own store reviews")
+
+    if payload.rating is not None:
+        review.rating = payload.rating
+    if payload.comment is not None:
+        review.comment = payload.comment
+
+    await db.commit()
+    await db.refresh(review)
+    response_cache.invalidate_prefix("stores:popular", "resources:")
+    summary = await _build_store_reviews_summary(db, seller.id)
+    return StoreReviewMutationResponseRead(
+        store_username=store_handle,
+        summary=summary,
+        review=_serialize_store_review(review),
+    )
+
+
+async def delete_store_review(
+    db: AsyncSession,
+    username: str,
+    review_id: int,
+    *,
+    reviewer: User,
+) -> StoreReviewsSummaryRead:
+    seller = await _resolve_public_store_user(db, username)
+    review = await db.scalar(
+        select(StoreReview).where(
+            StoreReview.id == review_id,
+            StoreReview.store_owner_id == seller.id,
+            StoreReview.is_active.is_(True),
+        )
+    )
+    if review is None:
+        raise HTTPException(404, "Store review not found")
+    if review.reviewer_user_id != reviewer.id:
+        raise HTTPException(403, "You can only delete your own store reviews")
+
+    review.is_active = False
+    await db.commit()
+    response_cache.invalidate_prefix("stores:popular", "resources:")
+    return await _build_store_reviews_summary(db, seller.id)
 
 
 async def follow_store(

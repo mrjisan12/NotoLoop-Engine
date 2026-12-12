@@ -1,0 +1,113 @@
+{% extends "admin/base.html" %}
+{% from 'components/forms.html' import csrf with context %}
+{% block content %}
+  <div class="page-heading">
+    <div>
+      <span class="eyebrow">PAYOUT OPERATIONS</span>
+      <h1>
+        Withdrawals<span class="heading-dot">.</span>
+      </h1>
+      <p>Process student payout requests, update transfer status, and upload invoice proofs.</p>
+    </div>
+  </div>
+  <section class="panel">
+    <div class="table-toolbar">
+      <h2>
+        Withdrawal requests <span class="count-pill">{{ count }}</span>
+      </h2>
+      <form class="search-form" method="get">
+        {{ icon("search") }}
+        <input type="search"
+               name="q"
+               value="{{ q }}"
+               placeholder="Search reference, student, or account"
+               aria-label="Search withdrawals"
+               maxlength="100">
+        <select name="status" aria-label="Filter by status">
+          <option value="">All statuses</option>
+          {% for st in statuses %}
+            <option value="{{ st }}" {% if status_filter == st %}selected{% endif %}>{{ st }}</option>
+          {% endfor %}
+        </select>
+        <button class="button button-secondary button-small" type="submit">Filter</button>
+      </form>
+    </div>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Reference</th>
+            <th>Student &amp; Account</th>
+            <th>Amount</th>
+            <th>Status &amp; Proof</th>
+            <th class="align-right">Update</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in items %}
+            {% set row = item.row %}
+            <tr>
+              <td class="text-muted nowrap"><code>#{{ row.id }}</code></td>
+              <td>
+                <strong>{{ row.reference_code }}</strong>
+                <small>{{ row.created_at.strftime("%Y-%m-%d") }}</small>
+              </td>
+              <td>
+                <strong>{{ row.user.full_name }}</strong>
+                <small>{{ row.payout_method }} · {{ row.payout_account }}</small>
+              </td>
+              <td>
+                <strong>{{ row.amount }} BDT</strong>
+              </td>
+              <td>
+                <span class="badge {{ 'badge-green' if row.status == 'Complete' else 'badge-amber' }}">
+                  {{ row.status }}
+                </span>
+                {% if item.proof_url %}
+                  <a class="button button-ghost button-small" href="{{ item.proof_url }}" target="_blank" rel="noopener">View proof</a>
+                {% endif %}
+              </td>
+              <td>
+                {% if can(admin_user, "withdrawals:update") %}
+                  <form method="post"
+                        action="{{ url_for('admin_withdrawals_update', withdrawal_id=row.id) }}"
+                        enctype="multipart/form-data"
+                        class="withdrawal-inline-form"
+                        data-confirm="Save status and proof changes for withdrawal {{ row.reference_code }}?"
+                        data-confirm-title="Update Withdrawal"
+                        data-confirm-label="Save Update">
+                    {{ csrf() }}
+                    <select name="status" aria-label="Status">
+                      {% for st in statuses %}
+                        <option value="{{ st }}" {% if row.status == st %}selected{% endif %}>{{ st }}</option>
+                      {% endfor %}
+                    </select>
+                    <input type="text"
+                           name="admin_note"
+                           value="{{ row.admin_note or '' }}"
+                           placeholder="Transaction note"
+                           maxlength="200">
+                    <input type="file" name="proof" accept="image/png,image/jpeg,image/webp">
+                    <button class="button button-primary button-small" type="submit">Save</button>
+                  </form>
+                {% endif %}
+              </td>
+            </tr>
+          {% else %}
+            <tr>
+              <td colspan="6">
+                <div class="empty-state">
+                  {{ icon("shield") }}
+                  <h3>No withdrawal requests found</h3>
+                  <p>Student payout requests will appear here for review and processing.</p>
+                </div>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% include "components/pagination.html" %}
+  </section>
+{% endblock %}

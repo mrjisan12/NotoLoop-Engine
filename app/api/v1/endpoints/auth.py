@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Body, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Body, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from app.api.auth import CurrentStudent
@@ -18,7 +18,9 @@ from app.schemas.auth import (
     SignupRead,
     UserRead,
     VerifyOtpInput,
+    VerifyOtpRead,
 )
+from app.schemas.my_resources import AdminLoginInput, AdminLoginRead
 from app.schemas.response import ApiResponse
 from app.services.auth import (
     login_student,
@@ -31,6 +33,7 @@ from app.services.auth import (
     signup_student,
     verify_signup_otp,
 )
+from app.services.my_resources import login_staff_api
 
 REFRESH_COOKIE_NAME = "notoloop_refresh"
 
@@ -83,44 +86,79 @@ def _token_payload(user, access_token: str, refresh_token: str, storage=None) ->
 async def signup(
     payload: SignupInput,
     request: Request,
+    background_tasks: BackgroundTasks,
     db: DBSession,
     email_sender: EmailService,
     storage: ApiStorage,
 ) -> JSONResponse:
-    """Register a student with a valid referral code and send a 6-digit verification OTP."""
+    """Register a student (free with NOTOFREE, otherwise BDT 100 fee required) and send a 6-digit OTP."""
     auth_rate_limiter.check(request, "signup")
-    user, referral = await signup_student(db, payload, email_sender)
+    user, referral = await signup_student(
+        db, payload, email_sender, background_tasks=background_tasks
+    )
+    payment_required = user.registration_payment_status == "payment_required"
     data = SignupRead(
         email=user.email,
         otp_expires_in=settings.OTP_EXPIRE_MINUTES * 60,
         resend_cooldown_seconds=settings.OTP_RESEND_COOLDOWN_SECONDS,
-        referral_bonus_amount=referral.bonus_amount,
+        referral_bonus_amount=referral.bonus_amount if referral else 0,
+        payment_required=payment_required,
+        signup_fee_amount=user.signup_fee_amount,
+        registration_payment_status=user.registration_payment_status,
         user=public_user(user, storage),
     )
-    return response(
-        True,
-        "Verification code sent to your email. Enter the 6-digit OTP to complete registration.",
-        201,
-        data,
+    msg = (
+        f"Verification code sent to your email. A BDT {user.signup_fee_amount} registration fee applies to activate your account."
+        if payment_required
+        else "Verification code sent to your email. Enter the 6-digit OTP to complete registration."
     )
+    return response(True, msg, 201, data)
 
 
-@router.post("/verify-otp", response_model=ApiResponse[LoginRead])
+@router.post("/verify-otp", response_model=ApiResponse[VerifyOtpRead])
 async def verify_otp(
     payload: VerifyOtpInput,
     request: Request,
+    background_tasks: BackgroundTasks,
     db: DBSession,
     email_sender: EmailService,
     storage: ApiStorage,
 ) -> JSONResponse:
-    """Verify the 6-digit email OTP, activate the student account, and return JWT tokens."""
+    """Verify the 6-digit email OTP. Issues JWTs for free accounts or marks payment_required for unpaid accounts."""
     auth_rate_limiter.check(request, "verify-otp")
-    user, access_token, refresh_token = await verify_signup_otp(db, payload, email_sender)
+    user, access_token, refresh_token = await verify_signup_otp(
+        db, payload, email_sender, background_tasks=background_tasks
+    )
+    if access_token is None or refresh_token is None:
+        verify_data = VerifyOtpRead(
+            payment_required=True,
+            signup_fee_amount=user.signup_fee_amount,
+            registration_payment_status=user.registration_payment_status,
+            user=public_user(user, storage),
+        )
+        return response(
+            True,
+            f"Email verified. Complete the BDT {user.signup_fee_amount} registration payment to activate your account.",
+            200,
+            verify_data,
+            headers={"Cache-Control": "no-store"},
+        )
+
+    verify_data = VerifyOtpRead(
+        access_token=access_token,
+        refresh_token=refresh_token,
+        expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        refresh_expires_in=settings.REFRESH_TOKEN_EXPIRE_DAYS * 86400,
+        payment_required=False,
+        signup_fee_amount=user.signup_fee_amount,
+        registration_payment_status=user.registration_payment_status,
+        user=public_user(user, storage),
+    )
     res = response(
         True,
         "Email verified and registration completed",
         200,
-        _token_payload(user, access_token, refresh_token, storage),
+        verify_data,
         headers={"Cache-Control": "no-store"},
     )
     _set_refresh_cookie(res, refresh_token)
@@ -158,6 +196,18 @@ async def login(
     )
     _set_refresh_cookie(res, refresh_token, remember=payload.remember_me)
     return res
+
+
+@router.post("/staff-login", response_model=ApiResponse[AdminLoginRead])
+async def staff_login(
+    payload: AdminLoginInput, request: Request, db: DBSession
+) -> JSONResponse:
+    """Authenticate an active staff user (super_admin/moderator) and issue an admin Bearer token."""
+    auth_rate_limiter.check(request, "admin-api-login")
+    data = await login_staff_api(db, payload)
+    return response(
+        True, "Admin login successful", 200, data, headers={"Cache-Control": "no-store"}
+    )
 
 
 @router.post("/refresh", response_model=ApiResponse[LoginRead])

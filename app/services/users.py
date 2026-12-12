@@ -4,11 +4,12 @@ import re
 from datetime import UTC, datetime
 from typing import Literal
 
-from fastapi import HTTPException, UploadFile
+from fastapi import BackgroundTasks, HTTPException, UploadFile
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.cache import response_cache
 from app.models import User, UserProfile
 from app.repositories.users import get_user
 from app.schemas.auth import ProfileInput
@@ -16,11 +17,13 @@ from app.schemas.users import (
     PayoutUpdateInput,
     ProfileMediaRead,
     StoreSetupInput,
+    StoreVisibilityInput,
     StudentProfileDetailRead,
     StudentProfileUpdateInput,
     UsernameCheckRead,
 )
 from app.services.auth import public_profile, public_user
+from app.services.email import EmailSender, dispatch_email, send_profile_approved_email
 from app.services.profile_completion import compute_profile_completion
 from app.services.profile_photos import (
     delete_profile_photo,
@@ -58,18 +61,50 @@ def _ensure_profile(user: User) -> UserProfile:
     return user.profile
 
 
-def _sync_approval_status(user: User) -> None:
+def _sync_approval_status(user: User) -> bool:
+    """Auto-approve profile when backend completion reaches 100%; return True if approval email should be sent."""
     completion = compute_profile_completion(user)
     if completion.is_complete:
-        if not user.is_profile_approved and user.profile_approval_status in {
-            "incomplete",
-            "rejected",
-        }:
-            user.profile_approval_status = "pending_review"
-            user.profile_submitted_at = datetime.now(UTC)
-            user.profile_rejection_reason = None
-    elif not user.is_profile_approved and user.profile_approval_status == "pending_review":
+        now = datetime.now(UTC)
+        was_unapproved = not user.is_profile_approved
+        user.is_profile_approved = True
+        user.profile_approval_status = "approved"
+        user.profile_rejection_reason = None
+        if user.profile_submitted_at is None:
+            user.profile_submitted_at = now
+        if user.profile_approved_at is None:
+            user.profile_approved_at = now
+        if user.profile is not None and user.profile.has_store:
+            user.profile.is_store_verified = True
+        if was_unapproved and user.approval_email_sent_at is None:
+            user.approval_email_sent_at = now
+            return True
+        return False
+    if not user.is_profile_approved and user.profile_approval_status == "pending_review":
         user.profile_approval_status = "incomplete"
+    return False
+
+
+async def _maybe_send_approval_email(
+    user: User,
+    should_send: bool,
+    email_sender: EmailSender | None,
+    background_tasks: BackgroundTasks | None,
+) -> None:
+    if not should_send or email_sender is None:
+        return
+    store_name = user.profile.store_name if user.profile and user.profile.store_name else None
+    try:
+        await dispatch_email(
+            background_tasks,
+            send_profile_approved_email,
+            email_sender,
+            to_email=user.email,
+            full_name=user.full_name,
+            store_name=store_name,
+        )
+    except HTTPException:
+        pass
 
 
 def _apply_payout_fields(profile: UserProfile, payout: PayoutUpdateInput | StoreSetupInput) -> None:
@@ -153,6 +188,9 @@ async def update_student_profile(
     user: User,
     payload: StudentProfileUpdateInput,
     storage: FileStorage | None = None,
+    *,
+    email_sender: EmailSender | None = None,
+    background_tasks: BackgroundTasks | None = None,
 ) -> StudentProfileDetailRead:
     updates = payload.model_dump(exclude_unset=True)
     if "full_name" in updates:
@@ -177,9 +215,12 @@ async def update_student_profile(
 
     await db.flush()
     refreshed = await get_user(db, user.id)
-    _sync_approval_status(refreshed)
+    should_send_email = _sync_approval_status(refreshed)
     await db.commit()
-    return build_profile_detail(await get_user(db, user.id), storage)
+    response_cache.invalidate_prefix("stores:popular", "resources:")
+    final_user = await get_user(db, user.id)
+    await _maybe_send_approval_email(final_user, should_send_email, email_sender, background_tasks)
+    return build_profile_detail(final_user, storage)
 
 
 async def upload_profile_image(
@@ -189,6 +230,8 @@ async def upload_profile_image(
     storage: FileStorage,
     *,
     kind: Literal["avatar", "store_banner"],
+    email_sender: EmailSender | None = None,
+    background_tasks: BackgroundTasks | None = None,
 ) -> ProfileMediaRead:
     profile = _ensure_profile(user)
     store_fn = store_profile_photo if kind == "avatar" else store_store_banner
@@ -201,8 +244,9 @@ async def upload_profile_image(
     try:
         await db.flush()
         refreshed = await get_user(db, user.id)
-        _sync_approval_status(refreshed)
+        should_send_email = _sync_approval_status(refreshed)
         await db.commit()
+        response_cache.invalidate_prefix("stores:popular", "resources:")
     except BaseException:
         await db.rollback()
         await delete_fn(storage, new_key, user.id)
@@ -212,6 +256,7 @@ async def upload_profile_image(
         await delete_fn(storage, old_key, user.id)
 
     final_user = await get_user(db, user.id)
+    await _maybe_send_approval_email(final_user, should_send_email, email_sender, background_tasks)
     return ProfileMediaRead(
         key=new_key,
         url=storage.url(new_key),
@@ -225,14 +270,20 @@ async def update_student_payout(
     user: User,
     payload: PayoutUpdateInput,
     storage: FileStorage | None = None,
+    *,
+    email_sender: EmailSender | None = None,
+    background_tasks: BackgroundTasks | None = None,
 ) -> StudentProfileDetailRead:
     profile = _ensure_profile(user)
     _apply_payout_fields(profile, payload)
     await db.flush()
     refreshed = await get_user(db, user.id)
-    _sync_approval_status(refreshed)
+    should_send_email = _sync_approval_status(refreshed)
     await db.commit()
-    return build_profile_detail(await get_user(db, user.id), storage)
+    response_cache.invalidate_prefix("stores:popular", "resources:")
+    final_user = await get_user(db, user.id)
+    await _maybe_send_approval_email(final_user, should_send_email, email_sender, background_tasks)
+    return build_profile_detail(final_user, storage)
 
 
 async def setup_student_store(
@@ -240,6 +291,9 @@ async def setup_student_store(
     user: User,
     payload: StoreSetupInput,
     storage: FileStorage | None = None,
+    *,
+    email_sender: EmailSender | None = None,
+    background_tasks: BackgroundTasks | None = None,
 ) -> StudentProfileDetailRead:
     profile = _ensure_profile(user)
     desired_handle = payload.username or profile.store_slug or user.username
@@ -258,35 +312,58 @@ async def setup_student_store(
         profile.store_bio = payload.bio
     if payload.focus_courses is not None:
         profile.focus_courses = payload.focus_courses
+    if payload.is_store_published is not None:
+        profile.is_store_published = payload.is_store_published
     if payload.payout_method is not None:
         _apply_payout_fields(profile, payload)
 
     try:
         await db.flush()
         refreshed = await get_user(db, user.id)
-        _sync_approval_status(refreshed)
+        should_send_email = _sync_approval_status(refreshed)
         await db.commit()
+        response_cache.invalidate_prefix("stores:popular", "resources:")
     except IntegrityError:
         await db.rollback()
         raise HTTPException(409, "This store username is already taken") from None
 
-    return build_profile_detail(await get_user(db, user.id), storage)
+    final_user = await get_user(db, user.id)
+    await _maybe_send_approval_email(final_user, should_send_email, email_sender, background_tasks)
+    return build_profile_detail(final_user, storage)
 
 
 async def submit_profile_for_approval(
     db: AsyncSession,
     user: User,
     storage: FileStorage | None = None,
+    *,
+    email_sender: EmailSender | None = None,
+    background_tasks: BackgroundTasks | None = None,
 ) -> StudentProfileDetailRead:
     completion = compute_profile_completion(user)
     if not completion.is_complete:
         raise HTTPException(
             422,
-            f"Profile is {completion.percentage}% complete. Complete 100% of all sections before submitting for approval.",
+            f"Profile is {completion.percentage}% complete. Complete 100% of all sections before approval.",
         )
-    if not user.is_profile_approved:
-        user.profile_approval_status = "pending_review"
-        user.profile_submitted_at = datetime.now(UTC)
-        user.profile_rejection_reason = None
-        await db.commit()
+    should_send_email = _sync_approval_status(user)
+    await db.commit()
+    response_cache.invalidate_prefix("stores:popular", "resources:")
+    final_user = await get_user(db, user.id)
+    await _maybe_send_approval_email(final_user, should_send_email, email_sender, background_tasks)
+    return build_profile_detail(final_user, storage)
+
+
+async def update_store_visibility(
+    db: AsyncSession,
+    user: User,
+    payload: StoreVisibilityInput,
+    storage: FileStorage | None = None,
+) -> StudentProfileDetailRead:
+    profile = _ensure_profile(user)
+    if not profile.has_store:
+        raise HTTPException(400, "Create your store before changing storefront visibility")
+    profile.is_store_published = payload.is_store_published
+    await db.commit()
+    response_cache.invalidate_prefix("stores:popular", "resources:")
     return build_profile_detail(await get_user(db, user.id), storage)
