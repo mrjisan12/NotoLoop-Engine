@@ -8,7 +8,7 @@ from urllib.parse import quote
 from uuid import uuid4
 
 from fastapi import HTTPException
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 from starlette.concurrency import run_in_threadpool
 
 logger = logging.getLogger(__name__)
@@ -87,20 +87,29 @@ class LocalStorage:
         return f"/storage/{quote(key, safe='/')}"
 
 
-def image_extension(content: bytes) -> str:
+def _validate_and_normalize_image(content: bytes) -> tuple[str, bytes]:
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
             with Image.open(io.BytesIO(content)) as image:
-                extension = FORMATS.get(image.format)
+                img_format = image.format
+                extension = FORMATS.get(img_format)
                 if extension is None:
                     raise HTTPException(422, "Choose a JPG, PNG, or WebP image.")
-                if image.width * image.height > 20_000_000:
-                    raise HTTPException(422, "Choose an image up to 20 million pixels.")
+                needs_resize = (image.width * image.height) > 20_000_000
                 image.verify()
             with Image.open(io.BytesIO(content)) as image:
                 image.load()
-        return extension
+                if needs_resize:
+                    normalized = ImageOps.exif_transpose(image)
+                    normalized.thumbnail((2560, 2560), Image.Resampling.LANCZOS)
+                    if img_format == "JPEG" and normalized.mode not in {"RGB", "L"}:
+                        normalized = normalized.convert("RGB")
+                    out = io.BytesIO()
+                    save_kwargs = {"quality": 88, "optimize": True} if img_format in {"JPEG", "WEBP"} else {"optimize": True}
+                    normalized.save(out, format=img_format, **save_kwargs)
+                    return extension, out.getvalue()
+        return extension, content
     except (
         UnidentifiedImageError,
         OSError,
@@ -115,6 +124,11 @@ def image_extension(content: bytes) -> str:
         ) from None
 
 
+def image_extension(content: bytes) -> str:
+    extension, _ = _validate_and_normalize_image(content)
+    return extension
+
+
 async def store_image(storage, upload, folder, *, max_bytes, label, owner_id=None):
     content = await upload.read(max_bytes + 1)
     if not content:
@@ -122,10 +136,12 @@ async def store_image(storage, upload, folder, *, max_bytes, label, owner_id=Non
     if len(content) > max_bytes:
         limit = max_bytes / (1024 * 1024)
         raise HTTPException(413, f"{label} must be {limit:g} MB or smaller.")
-    extension = await run_in_threadpool(image_extension, content)
+    extension, normalized_content = await run_in_threadpool(
+        _validate_and_normalize_image, content
+    )
     prefix = f"{owner_id}_" if owner_id is not None else ""
     key = f"{folder}/{prefix}{uuid4().hex}.{extension}"
-    await storage.put(key, content)
+    await storage.put(key, normalized_content)
     return key
 
 

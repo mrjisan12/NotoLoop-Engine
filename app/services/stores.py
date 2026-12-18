@@ -533,6 +533,7 @@ async def list_store_reviews(
     *,
     page: int = 1,
     limit: int = 10,
+    storage: FileStorage | None = None,
 ) -> StoreReviewListData:
     seller = await _resolve_public_store_user(db, username)
     assert seller.profile is not None
@@ -578,11 +579,33 @@ async def list_store_reviews(
         ).all()
     )
 
+    reviewer_ids = list(
+        {rev.reviewer_user_id for rev in reviews if rev.reviewer_user_id is not None}
+    )
+    reviewer_avatar_map: dict[int, str | None] = {}
+    if reviewer_ids and storage is not None:
+        avatar_rows = (
+            await db.execute(
+                select(UserProfile.user_id, UserProfile.profile_photo).where(
+                    UserProfile.user_id.in_(reviewer_ids)
+                )
+            )
+        ).all()
+        reviewer_avatar_map = {
+            uid: storage.url(photo_key) if photo_key else None
+            for uid, photo_key in avatar_rows
+        }
+
     items = [
         StoreReviewRead(
             id=rev.id,
             reviewer_user_id=rev.reviewer_user_id,
             reviewer_name=rev.reviewer_name,
+            reviewer_avatar_url=(
+                reviewer_avatar_map.get(rev.reviewer_user_id)
+                if rev.reviewer_user_id is not None
+                else None
+            ),
             reviewer_institution=rev.reviewer_institution,
             resource_id=rev.resource_id,
             resource_title=rev.resource_title or (rev.resource.title if rev.resource else None),
@@ -642,11 +665,14 @@ async def _build_store_reviews_summary(
     )
 
 
-def _serialize_store_review(rev: StoreReview) -> StoreReviewRead:
+def _serialize_store_review(
+    rev: StoreReview, *, reviewer_avatar_url: str | None = None
+) -> StoreReviewRead:
     return StoreReviewRead(
         id=rev.id,
         reviewer_user_id=rev.reviewer_user_id,
         reviewer_name=rev.reviewer_name,
+        reviewer_avatar_url=reviewer_avatar_url,
         reviewer_institution=rev.reviewer_institution,
         resource_id=rev.resource_id,
         resource_title=rev.resource_title or (rev.resource.title if rev.resource else None),
@@ -663,6 +689,7 @@ async def create_store_review(
     payload: StoreReviewCreateInput,
     *,
     reviewer: User,
+    storage: FileStorage | None = None,
 ) -> StoreReviewMutationResponseRead:
     seller = await _resolve_public_store_user(db, username)
     if seller.id == reviewer.id:
@@ -714,10 +741,15 @@ async def create_store_review(
     await db.refresh(review)
     response_cache.invalidate_prefix("stores:popular", "resources:")
     summary = await _build_store_reviews_summary(db, seller.id)
+    reviewer_avatar_url = (
+        storage.url(reviewer.profile.profile_photo)
+        if storage is not None and reviewer.profile and reviewer.profile.profile_photo
+        else None
+    )
     return StoreReviewMutationResponseRead(
         store_username=store_handle,
         summary=summary,
-        review=_serialize_store_review(review),
+        review=_serialize_store_review(review, reviewer_avatar_url=reviewer_avatar_url),
     )
 
 
@@ -728,6 +760,7 @@ async def update_store_review(
     payload: StoreReviewUpdateInput,
     *,
     reviewer: User,
+    storage: FileStorage | None = None,
 ) -> StoreReviewMutationResponseRead:
     seller = await _resolve_public_store_user(db, username)
     assert seller.profile is not None
@@ -754,10 +787,15 @@ async def update_store_review(
     await db.refresh(review)
     response_cache.invalidate_prefix("stores:popular", "resources:")
     summary = await _build_store_reviews_summary(db, seller.id)
+    reviewer_avatar_url = (
+        storage.url(reviewer.profile.profile_photo)
+        if storage is not None and reviewer.profile and reviewer.profile.profile_photo
+        else None
+    )
     return StoreReviewMutationResponseRead(
         store_username=store_handle,
         summary=summary,
-        review=_serialize_store_review(review),
+        review=_serialize_store_review(review, reviewer_avatar_url=reviewer_avatar_url),
     )
 
 

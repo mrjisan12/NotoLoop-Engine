@@ -38,6 +38,16 @@ class Settings(BaseSettings):
     STORAGE_ROOT: Path = PROJECT_DIR / "storage"
     PROFILE_PHOTO_MAX_BYTES: int = Field(default=5 * 1024 * 1024, ge=1024)
     RESOURCE_PDF_MAX_BYTES: int = Field(default=25 * 1024 * 1024, ge=1024)
+    SIGNUP_FEE_ENABLED: bool = False
+    FRONTEND_URL: str = "http://localhost:3000"
+
+    # EPS Payment Gateway (Easy Payment System)
+    EPS_BASE_URL: str = "https://sandboxpgapi.eps.com.bd"
+    EPS_MERCHANT_ID: str = ""
+    EPS_STORE_ID: str = ""
+    EPS_USERNAME: str = ""
+    EPS_PASSWORD: SecretStr = SecretStr("")
+    EPS_HASH_KEY: SecretStr = SecretStr("")
 
     @model_validator(mode="after")
     def validate_security_settings(self):

@@ -6,6 +6,7 @@ from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.api.dependencies import DBSession
+from app.core.config import settings
 from app.core.security import (
     decode_access_token,
     decode_admin_access_token,
@@ -42,7 +43,7 @@ async def get_current_student(
         or not hmac.compare_digest(payload["pwd"], password_fingerprint(user.password))
     ):
         raise unauthorized
-    if user.registration_payment_status not in {"free", "paid"}:
+    if settings.SIGNUP_FEE_ENABLED and user.registration_payment_status not in {"free", "paid"}:
         raise HTTPException(
             402,
             f"Registration payment of BDT {user.signup_fee_amount or 100} is required to access your account.",

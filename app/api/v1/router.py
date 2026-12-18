@@ -8,6 +8,7 @@ from app.api.v1.endpoints import (
     dashboard,
     health,
     my_resources,
+    payments,
     resources,
     stores,
     users,
@@ -25,3 +26,4 @@ api_router.include_router(stores.router, prefix="/stores", tags=["Public storefr
 api_router.include_router(resources.router, prefix="/resources", tags=["Public marketplace resources"])
 api_router.include_router(my_resources.router, prefix="/my-resources", tags=["Creator uploads & resources"])
 api_router.include_router(admin_moderation.router, prefix="/admin", tags=["Admin moderation"])
+api_router.include_router(payments.router, prefix="/payments", tags=["EPS payment gateway"])

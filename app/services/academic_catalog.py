@@ -3,7 +3,7 @@
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import DocumentType, Institution, StudyLevel
+from app.models import DocumentType, Institution, StudyLevel, Subject
 
 STUDY_LEVEL_CATALOG: tuple[dict, ...] = (
     {
@@ -147,6 +147,23 @@ DOCUMENT_TYPE_CATALOG: tuple[dict, ...] = (
     },
 )
 
+SUBJECT_CATALOG: tuple[str, ...] = (
+    "Computer Science (CSE)",
+    "Business Administration (BBA)",
+    "Economics",
+    "Electrical Engineering (EEE)",
+    "Mathematics",
+    "Physics",
+    "Chemistry",
+    "Biology & Life Sciences",
+    "Law & Human Rights",
+    "Pharmacy",
+    "Civil Engineering (CE)",
+    "English Literature",
+    "Accounting & Finance",
+    "Architecture",
+)
+
 
 async def ensure_study_levels(db: AsyncSession) -> dict[str, StudyLevel]:
     """Idempotently ensure all core study levels exist without overwriting admin edits."""
@@ -174,10 +191,23 @@ async def ensure_document_types(db: AsyncSession) -> dict[str, DocumentType]:
     return existing
 
 
+async def ensure_subjects(db: AsyncSession) -> dict[str, Subject]:
+    """Idempotently ensure core baseline subjects exist without overwriting admin edits."""
+    existing = {subj.name.lower(): subj for subj in (await db.scalars(select(Subject))).all()}
+    for name in SUBJECT_CATALOG:
+        if name.lower() not in existing:
+            subj = Subject(name=name, is_active=True)
+            db.add(subj)
+            existing[name.lower()] = subj
+    await db.flush()
+    return existing
+
+
 async def seed_academic_catalog(db: AsyncSession) -> dict[str, StudyLevel]:
-    """Idempotently seed study levels, document types, and institutions."""
+    """Idempotently seed study levels, document types, subjects, and institutions."""
     levels = await ensure_study_levels(db)
     await ensure_document_types(db)
+    await ensure_subjects(db)
     existing_slugs = set((await db.scalars(select(Institution.slug))).all())
     existing_pairs = {
         (row.study_level_id, row.name.lower())

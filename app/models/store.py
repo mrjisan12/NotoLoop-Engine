@@ -195,6 +195,39 @@ class ResourcePurchase(TimestampMixin, Base):
     resource: Mapped[StoreResource] = relationship(lazy="raise")
 
 
+class PaymentTransaction(TimestampMixin, Base):
+    __tablename__ = "payment_transactions"
+
+    id: Mapped[int] = mapped_column(BIGINT, primary_key=True, autoincrement=True)
+    buyer_user_id: Mapped[int] = mapped_column(
+        BIGINT, ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    resource_id: Mapped[int] = mapped_column(
+        BIGINT, ForeignKey("resources.id", ondelete="CASCADE"), index=True
+    )
+    merchant_transaction_id: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    customer_order_id: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    eps_transaction_id: Mapped[str | None] = mapped_column(String(120), index=True)
+    gateway: Mapped[str] = mapped_column(String(20), default="EPS", server_default="EPS")
+    amount: Mapped[int] = mapped_column(Integer)
+    currency: Mapped[str] = mapped_column(String(10), default="BDT", server_default="BDT")
+    status: Mapped[str] = mapped_column(
+        String(30), default="pending", server_default="pending", index=True
+    )
+    financial_entity: Mapped[str | None] = mapped_column(String(80))
+    transaction_type: Mapped[str | None] = mapped_column(String(40))
+    eps_transaction_date: Mapped[str | None] = mapped_column(String(80))
+    error_code: Mapped[str | None] = mapped_column(String(40))
+    error_message: Mapped[str | None] = mapped_column(Text)
+    redirect_url: Mapped[str | None] = mapped_column(Text)
+    raw_init_response: Mapped[str | None] = mapped_column(Text)
+    raw_verify_response: Mapped[str | None] = mapped_column(Text)
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    buyer: Mapped[User] = relationship(lazy="raise")  # noqa: F821
+    resource: Mapped[StoreResource] = relationship(lazy="selectin")
+
+
 class WithdrawalStatus(str, PythonEnum):
     APPROVAL_PENDING = "Approval Pending"
     REQUEST_APPROVED = "Request Approved"

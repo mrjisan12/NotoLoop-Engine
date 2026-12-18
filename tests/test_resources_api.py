@@ -70,11 +70,18 @@ async def _seed_catalog_fixtures(auth_app):
         assert nsu is not None and brac is not None
         assert uni_level is not None and alevel is not None
 
-        cse_subj = Subject(name="CSE", is_active=True)
-        phy_subj = Subject(name="Physics", is_active=True)
-        bba_subj = Subject(name="BBA", is_active=True)
-        db.add_all([cse_subj, phy_subj, bba_subj])
-        await db.flush()
+        async def _get_or_create_subject(subj_name: str) -> Subject:
+            existing_subj = await db.scalar(select(Subject).where(Subject.name == subj_name))
+            if existing_subj is not None:
+                return existing_subj
+            created = Subject(name=subj_name, is_active=True)
+            db.add(created)
+            await db.flush()
+            return created
+
+        cse_subj = await _get_or_create_subject("CSE")
+        phy_subj = await _get_or_create_subject("Physics")
+        bba_subj = await _get_or_create_subject("BBA")
 
         res_cse110 = StoreResource(
             seller_id=seller1_id,
@@ -266,6 +273,13 @@ async def test_resources_catalog_filtering_sorting_trending_and_filters(auth_app
     assert [i["slug"] for i in by_search.json()["data"]["items"]] == [
         "nsu-cse110-complete-notes"
     ]
+
+    # 2b. Filter by store slug
+    by_store = await auth_app.client.get(
+        "/api/v1/resources?store=sarah_cat", headers=API_HEADERS
+    )
+    assert by_store.status_code == 200
+    assert by_store.json()["data"]["total"] == 2
 
     # 3. Filter by university (single & multi)
     by_uni = await auth_app.client.get(

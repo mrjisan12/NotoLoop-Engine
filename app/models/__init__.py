@@ -5,6 +5,7 @@ from app.models.rbac import Permission, Role, role_permissions
 from app.models.referral import ReferralCode
 from app.models.setup import DocumentType, Institution, StudyLevel, Subject
 from app.models.store import (
+    PaymentTransaction,
     ResourceDocType,
     ResourcePurchase,
     ResourceStatus,

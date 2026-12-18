@@ -67,12 +67,15 @@ class AnalyticsSummaryRead(BaseModel):
 
 class TransactionItemRead(BaseModel):
     id: str
-    kind: str  # "sale" | "purchase" | "withdrawal"
+    kind: str  # "sale" | "purchase" | "withdrawal" | "payment_attempt"
     title: str
     amount: int
     direction: str  # "credit" | "debit"
     status: str
     reference_code: str | None = None
+    payment_method: str | None = None
+    counterparty: str | None = None
+    resource_slug: str | None = None
     created_at: datetime
 
 

@@ -204,6 +204,7 @@ async def _fetch_public_resource_by_slug(db: AsyncSession, slug: str) -> StoreRe
 def _build_catalog_conditions(
     *,
     search: str | None = None,
+    stores: list[str] | None = None,
     universities: list[str] | None = None,
     levels: list[str] | None = None,
     subjects: list[str] | None = None,
@@ -228,6 +229,16 @@ def _build_catalog_conditions(
                 func.lower(func.coalesce(Institution.name, "")).like(pattern),
                 func.lower(func.coalesce(Institution.short_name, "")).like(pattern),
                 func.lower(func.coalesce(Subject.name, "")).like(pattern),
+            )
+        )
+
+    store_values = [v.lower() for v in _split_filter_values(stores)]
+    if store_values:
+        conditions.append(
+            or_(
+                func.lower(func.coalesce(UserProfile.store_slug, "")).in_(store_values),
+                func.lower(User.username).in_(store_values),
+                func.lower(func.coalesce(UserProfile.store_name, "")).in_(store_values),
             )
         )
 
@@ -300,6 +311,7 @@ async def list_resources(
     storage: FileStorage | None = None,
     *,
     search: str | None = None,
+    store: list[str] | None = None,
     university: list[str] | None = None,
     level: list[str] | None = None,
     subject: list[str] | None = None,
@@ -317,6 +329,7 @@ async def list_resources(
     )
     conditions = _build_catalog_conditions(
         search=search,
+        stores=store,
         universities=university,
         levels=level,
         subjects=subject,
@@ -548,11 +561,14 @@ def _resolve_preview_urls(resource: StoreResource, storage: FileStorage | None) 
     return urls
 
 
-def _serialize_review(rev: StoreReview) -> ResourceReviewRead:
+def _serialize_review(
+    rev: StoreReview, *, reviewer_avatar_url: str | None = None
+) -> ResourceReviewRead:
     return ResourceReviewRead(
         id=rev.id,
         reviewer_user_id=rev.reviewer_user_id,
         reviewer_name=rev.reviewer_name,
+        reviewer_avatar_url=reviewer_avatar_url,
         reviewer_institution=rev.reviewer_institution,
         rating=rev.rating,
         comment=rev.comment,
@@ -641,13 +657,40 @@ async def get_resource_detail(
         )
         has_reviewed = existing_rev_id is not None
 
+    reviewer_ids = list(
+        {r.reviewer_user_id for r in review_rows if r.reviewer_user_id is not None}
+    )
+    reviewer_avatar_map: dict[int, str | None] = {}
+    if reviewer_ids and storage is not None:
+        avatar_rows = (
+            await db.execute(
+                select(UserProfile.user_id, UserProfile.profile_photo).where(
+                    UserProfile.user_id.in_(reviewer_ids)
+                )
+            )
+        ).all()
+        reviewer_avatar_map = {
+            uid: storage.url(photo_key) if photo_key else None
+            for uid, photo_key in avatar_rows
+        }
+
     return ResourceDetailRead(
         **base_item.model_dump(),
         whats_included=_parse_string_list(resource.whats_included),
         preview_pages=_resolve_preview_urls(resource, storage),
         is_purchased=is_purchased,
         has_reviewed=has_reviewed,
-        reviews=[_serialize_review(rev) for rev in review_rows],
+        reviews=[
+            _serialize_review(
+                rev,
+                reviewer_avatar_url=(
+                    reviewer_avatar_map.get(rev.reviewer_user_id)
+                    if rev.reviewer_user_id is not None
+                    else None
+                ),
+            )
+            for rev in review_rows
+        ],
         related_resources=related_items,
     )
 
@@ -692,6 +735,7 @@ async def create_resource_review(
     payload: ResourceReviewCreateInput,
     *,
     buyer: User,
+    storage: FileStorage | None = None,
 ) -> ResourceReviewCreateResponseRead:
     resource = await _fetch_public_resource_by_slug(db, slug)
 
@@ -762,11 +806,16 @@ async def create_resource_review(
     await db.refresh(review)
     response_cache.invalidate_prefix("resources:", "stores:popular")
 
+    buyer_avatar_url = (
+        storage.url(buyer.profile.profile_photo)
+        if storage is not None and buyer.profile and buyer.profile.profile_photo
+        else None
+    )
     return ResourceReviewCreateResponseRead(
         resource_slug=resource.slug,
         rating_avg=rating_avg,
         reviews_count=reviews_count,
-        review=_serialize_review(review),
+        review=_serialize_review(review, reviewer_avatar_url=buyer_avatar_url),
     )
 
 
@@ -798,6 +847,7 @@ async def update_resource_review(
     payload: ResourceReviewUpdateInput,
     *,
     reviewer: User,
+    storage: FileStorage | None = None,
 ) -> ResourceReviewCreateResponseRead:
     resource = await _fetch_public_resource_by_slug(db, slug)
     review = await db.scalar(
@@ -822,11 +872,16 @@ async def update_resource_review(
     await db.commit()
     await db.refresh(review)
     response_cache.invalidate_prefix("resources:", "stores:popular")
+    reviewer_avatar_url = (
+        storage.url(reviewer.profile.profile_photo)
+        if storage is not None and reviewer.profile and reviewer.profile.profile_photo
+        else None
+    )
     return ResourceReviewCreateResponseRead(
         resource_slug=resource.slug,
         rating_avg=rating_avg,
         reviews_count=reviews_count,
-        review=_serialize_review(review),
+        review=_serialize_review(review, reviewer_avatar_url=reviewer_avatar_url),
     )
 
 

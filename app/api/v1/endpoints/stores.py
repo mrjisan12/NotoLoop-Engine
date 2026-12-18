@@ -162,11 +162,12 @@ async def get_store_resources(
 async def get_store_reviews(
     username: str,
     db: DBSession,
+    storage: ApiStorage,
     page: int = Query(default=1, ge=1),
     limit: int = Query(default=10, ge=1, le=50),
 ) -> JSONResponse:
     """List paginated verified buyer reviews and rating summary for a public store."""
-    data = await list_store_reviews(db, username, page=page, limit=limit)
+    data = await list_store_reviews(db, username, page=page, limit=limit, storage=storage)
     return response(True, "Store reviews retrieved", 200, data)
 
 
@@ -180,9 +181,10 @@ async def submit_store_review(
     payload: StoreReviewCreateInput,
     user: CurrentStudent,
     db: DBSession,
+    storage: ApiStorage,
 ) -> JSONResponse:
     """Submit a store-level review/compliment (authenticated users, cannot review own store)."""
-    data = await create_store_review(db, username, payload, reviewer=user)
+    data = await create_store_review(db, username, payload, reviewer=user, storage=storage)
     return response(True, "Store review submitted", 201, data)
 
 
@@ -196,9 +198,12 @@ async def edit_store_review(
     payload: StoreReviewUpdateInput,
     user: CurrentStudent,
     db: DBSession,
+    storage: ApiStorage,
 ) -> JSONResponse:
     """Edit the authenticated user's own store review."""
-    data = await update_store_review(db, username, review_id, payload, reviewer=user)
+    data = await update_store_review(
+        db, username, review_id, payload, reviewer=user, storage=storage
+    )
     return response(True, "Store review updated", 200, data)
 
 

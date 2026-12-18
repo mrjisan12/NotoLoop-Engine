@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.security import hash_password
 from app.db.session import AsyncSessionLocal, engine
-from app.models import Permission, ReferralCode, Role, User
+from app.models import Permission, ReferralCode, Role, User, UserStatus
 from app.permissions.catalog import (
     RESOURCE_MODULES,
     PermissionDefinition,
@@ -61,11 +61,16 @@ async def seed_initial_data(db: AsyncSession, app=None) -> User:
             db.add(roles[name])
             created_roles.add(name)
 
-    for name, grants in (("super_admin", set(permissions)), ("moderator", MODERATOR_PERMISSIONS)):
-        if name not in created_roles:
-            continue
-        current = {permission.name for permission in roles[name].permissions}
-        roles[name].permissions.extend(permissions[grant] for grant in grants - current)
+    # Super admin always receives every discovered permission; moderator only gets defaults on first creation.
+    super_current = {permission.name for permission in roles["super_admin"].permissions}
+    roles["super_admin"].permissions.extend(
+        permissions[grant] for grant in set(permissions) - super_current
+    )
+    if "moderator" in created_roles:
+        mod_current = {permission.name for permission in roles["moderator"].permissions}
+        roles["moderator"].permissions.extend(
+            permissions[grant] for grant in MODERATOR_PERMISSIONS - mod_current
+        )
     await db.flush()
 
     username, email = settings.SUPER_ADMIN_USERNAME.lower(), settings.SUPER_ADMIN_EMAIL.lower()
@@ -83,6 +88,11 @@ async def seed_initial_data(db: AsyncSession, app=None) -> User:
                 "Bootstrap username/email belongs to a different account; it will not be promoted"
             )
         admin = existing[0]
+        admin.is_active = True
+        admin.status = UserStatus.ACTIVE
+        admin.is_verified = True
+        admin.is_profile_approved = True
+        admin.profile_approval_status = "approved"
     else:
         if settings.SUPER_ADMIN_PASSWORD is None:
             raise ValueError("Set SUPER_ADMIN_PASSWORD in .env before creating the initial account")
@@ -98,7 +108,11 @@ async def seed_initial_data(db: AsyncSession, app=None) -> User:
             username=payload.username,
             email=str(payload.email),
             password=await hash_password(payload.password),
+            is_active=True,
+            status=UserStatus.ACTIVE,
             is_verified=True,
+            is_profile_approved=True,
+            profile_approval_status="approved",
             roles=[roles["super_admin"]],
         )
         db.add(admin)

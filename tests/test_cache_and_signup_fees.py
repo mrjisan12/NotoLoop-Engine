@@ -8,7 +8,8 @@ API_HEADERS = {"X-API-Token": settings.API_TOKEN.get_secret_value()}
 
 
 @pytest.mark.asyncio
-async def test_signup_without_referral_requires_100_bdt_and_blocks_jwt(auth_app):
+async def test_signup_without_referral_requires_100_bdt_and_blocks_jwt(auth_app, monkeypatch):
+    monkeypatch.setattr(settings, "SIGNUP_FEE_ENABLED", True)
     res = await register(
         auth_app,
         username="no_ref_student",
@@ -20,6 +21,32 @@ async def test_signup_without_referral_requires_100_bdt_and_blocks_jwt(auth_app)
     assert data["payment_required"] is True
     assert data["signup_fee_amount"] == 100
     assert data["registration_payment_status"] == "payment_required"
+
+
+@pytest.mark.asyncio
+async def test_legacy_payment_required_user_can_login_when_signup_fee_disabled(
+    auth_app, monkeypatch
+):
+    monkeypatch.setattr(settings, "SIGNUP_FEE_ENABLED", True)
+    res = await register(
+        auth_app,
+        username="legacy_fee_student",
+        email="legacyfee@example.com",
+        referral_code=None,
+    )
+    assert res.status_code == 201, res.text
+    otp = auth_app.email_sender.latest_otp("legacyfee@example.com")
+    verify_res = await verify_student_otp(auth_app, email="legacyfee@example.com", otp=otp)
+    assert verify_res.status_code == 200
+    assert verify_res.json()["data"]["payment_required"] is True
+
+    # Now signup fee is disabled -> user should be able to sign in seamlessly
+    monkeypatch.setattr(settings, "SIGNUP_FEE_ENABLED", False)
+    login_res = await student_login(auth_app, identifier="legacyfee@example.com")
+    assert login_res.status_code == 200, login_res.text
+    login_data = login_res.json()["data"]
+    assert login_data["access_token"]
+    assert login_data["user"]["registration_payment_status"] == "free"
     assert data["user"]["signup_fee_amount"] == 100
     assert data["user"]["registration_payment_status"] == "payment_required"
 
@@ -39,7 +66,8 @@ async def test_signup_without_referral_requires_100_bdt_and_blocks_jwt(auth_app)
 
 
 @pytest.mark.asyncio
-async def test_signup_with_non_notofree_code_still_requires_100_bdt(auth_app):
+async def test_signup_with_non_notofree_code_still_requires_100_bdt(auth_app, monkeypatch):
+    monkeypatch.setattr(settings, "SIGNUP_FEE_ENABLED", True)
     res = await register(
         auth_app,
         username="other_ref_student",
@@ -51,6 +79,32 @@ async def test_signup_with_non_notofree_code_still_requires_100_bdt(auth_app):
     assert data["payment_required"] is True
     assert data["signup_fee_amount"] == 100
     assert data["registration_payment_status"] == "payment_required"
+
+
+@pytest.mark.asyncio
+async def test_legacy_payment_required_user_can_login_when_signup_fee_disabled(
+    auth_app, monkeypatch
+):
+    monkeypatch.setattr(settings, "SIGNUP_FEE_ENABLED", True)
+    res = await register(
+        auth_app,
+        username="legacy_fee_student",
+        email="legacyfee@example.com",
+        referral_code=None,
+    )
+    assert res.status_code == 201, res.text
+    otp = auth_app.email_sender.latest_otp("legacyfee@example.com")
+    verify_res = await verify_student_otp(auth_app, email="legacyfee@example.com", otp=otp)
+    assert verify_res.status_code == 200
+    assert verify_res.json()["data"]["payment_required"] is True
+
+    # Now signup fee is disabled -> user should be able to sign in seamlessly
+    monkeypatch.setattr(settings, "SIGNUP_FEE_ENABLED", False)
+    login_res = await student_login(auth_app, identifier="legacyfee@example.com")
+    assert login_res.status_code == 200, login_res.text
+    login_data = login_res.json()["data"]
+    assert login_data["access_token"]
+    assert login_data["user"]["registration_payment_status"] == "free"
 
 
 @pytest.mark.asyncio

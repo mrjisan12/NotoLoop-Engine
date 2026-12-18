@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import create_resource_download_token
 from app.models import (
+    PaymentTransaction,
     ResourcePurchase,
     ResourceStatus,
     StoreFollow,
@@ -236,16 +237,20 @@ async def list_student_transactions(
 ) -> TransactionHistoryData:
     account_balance = user.profile.wallet_balance if user.profile else 0
     tx_items: list[TransactionItemRead] = []
+    seen_tx_refs: set[str] = set()
 
     purchases = (
         await db.execute(
-            select(ResourcePurchase, StoreResource)
+            select(ResourcePurchase, StoreResource, User.full_name)
             .join(StoreResource, StoreResource.id == ResourcePurchase.resource_id)
+            .join(User, User.id == StoreResource.seller_id)
             .where(ResourcePurchase.buyer_user_id == user.id)
             .order_by(ResourcePurchase.created_at.desc())
         )
     ).all()
-    for purchase, resource in purchases:
+    for purchase, resource, seller_name in purchases:
+        if purchase.transaction_ref:
+            seen_tx_refs.add(purchase.transaction_ref)
         tx_items.append(
             TransactionItemRead(
                 id=f"purchase-{purchase.id}",
@@ -255,14 +260,45 @@ async def list_student_transactions(
                 direction="debit",
                 status=purchase.status,
                 reference_code=purchase.transaction_ref,
+                payment_method=purchase.payment_method or "EPS",
+                counterparty=seller_name or "Creator",
+                resource_slug=resource.slug,
                 created_at=purchase.created_at,
+            )
+        )
+
+    payment_attempts = (
+        await db.execute(
+            select(PaymentTransaction, StoreResource)
+            .join(StoreResource, StoreResource.id == PaymentTransaction.resource_id)
+            .where(PaymentTransaction.buyer_user_id == user.id)
+            .order_by(PaymentTransaction.created_at.desc())
+        )
+    ).all()
+    for pt, resource in payment_attempts:
+        if pt.status == "success" and pt.merchant_transaction_id in seen_tx_refs:
+            continue
+        tx_items.append(
+            TransactionItemRead(
+                id=f"eps-{pt.id}",
+                kind="payment_attempt" if pt.status != "success" else "purchase",
+                title=f"Checkout: {resource.title}",
+                amount=pt.amount,
+                direction="debit",
+                status=pt.status,
+                reference_code=pt.merchant_transaction_id,
+                payment_method=pt.financial_entity or "EPS Gateway",
+                counterparty="EPS Payment Gateway",
+                resource_slug=resource.slug,
+                created_at=pt.created_at,
             )
         )
 
     sales = (
         await db.execute(
-            select(ResourcePurchase, StoreResource)
+            select(ResourcePurchase, StoreResource, User.full_name)
             .join(StoreResource, StoreResource.id == ResourcePurchase.resource_id)
+            .join(User, User.id == ResourcePurchase.buyer_user_id)
             .where(
                 StoreResource.seller_id == user.id,
                 ResourcePurchase.status == "completed",
@@ -270,7 +306,7 @@ async def list_student_transactions(
             .order_by(ResourcePurchase.created_at.desc())
         )
     ).all()
-    for sale, resource in sales:
+    for sale, resource, buyer_name in sales:
         tx_items.append(
             TransactionItemRead(
                 id=f"sale-{sale.id}",
@@ -280,6 +316,9 @@ async def list_student_transactions(
                 direction="credit",
                 status="completed",
                 reference_code=sale.transaction_ref,
+                payment_method=sale.payment_method or "EPS",
+                counterparty=buyer_name or "Buyer",
+                resource_slug=resource.slug,
                 created_at=sale.created_at,
             )
         )
@@ -303,6 +342,8 @@ async def list_student_transactions(
                 direction="debit",
                 status=w.status,
                 reference_code=w.reference_code,
+                payment_method=w.payout_method,
+                counterparty=w.payout_account,
                 created_at=w.created_at,
             )
         )

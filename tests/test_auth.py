@@ -91,21 +91,21 @@ async def add_moderator(context):
 
 
 async def test_signup_otp_welcome_email_login_refresh_logout_and_me(auth_app):
-    # 1. Signup requires matching confirm_password; non-NOTOFREE referral triggers BDT 100 fee.
+    # 1. Signup requires matching confirm_password; referral code is optional when fee is disabled.
     mismatch = await register(auth_app, confirm_password="Different-password-123")
     assert mismatch.status_code == 422
 
-    paid_ref = await register(
+    free_no_ref = await register(
         auth_app,
-        username="Paid_Candidate",
-        email="paid_candidate@example.com",
-        referral_code="INVALID999",
+        username="NoRef_Candidate",
+        email="noref_candidate@example.com",
+        referral_code=None,
     )
-    assert paid_ref.status_code == 201
-    paid_data = paid_ref.json()["data"]
-    assert paid_data["payment_required"] is True
-    assert paid_data["signup_fee_amount"] == 100
-    assert paid_data["registration_payment_status"] == "payment_required"
+    assert free_no_ref.status_code == 201
+    free_data = free_no_ref.json()["data"]
+    assert free_data["payment_required"] is False
+    assert free_data["signup_fee_amount"] == 0
+    assert free_data["registration_payment_status"] == "free"
 
     res = await register(
         auth_app,

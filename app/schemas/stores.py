@@ -82,6 +82,7 @@ class StoreReviewRead(BaseModel):
     id: int
     reviewer_user_id: int | None = None
     reviewer_name: str
+    reviewer_avatar_url: str | None = None
     reviewer_institution: str | None = None
     resource_id: int | None = None
     resource_title: str | None = None

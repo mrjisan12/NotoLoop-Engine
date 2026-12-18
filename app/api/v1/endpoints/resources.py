@@ -43,6 +43,7 @@ async def get_resources_catalog(
     db: DBSession,
     storage: ApiStorage,
     search: str | None = Query(default=None, max_length=120),
+    store: list[str] | None = Query(default=None),
     university: list[str] | None = Query(default=None),
     level: list[str] | None = Query(default=None),
     subject: list[str] | None = Query(default=None),
@@ -60,6 +61,7 @@ async def get_resources_catalog(
     cache_key = build_cache_key(
         "resources:catalog",
         search=(search or "").strip().lower(),
+        store=",".join(sorted(store or [])),
         university=",".join(sorted(university or [])),
         level=",".join(sorted(level or [])),
         subject=",".join(sorted(subject or [])),
@@ -78,6 +80,7 @@ async def get_resources_catalog(
             db,
             storage,
             search=search,
+            store=store,
             university=university,
             level=level,
             subject=subject,
@@ -173,9 +176,10 @@ async def submit_resource_review(
     payload: ResourceReviewCreateInput,
     user: CurrentStudent,
     db: DBSession,
+    storage: ApiStorage,
 ) -> JSONResponse:
     """Submit a rating and review for a purchased resource (verified buyers only)."""
-    data = await create_resource_review(db, slug, payload, buyer=user)
+    data = await create_resource_review(db, slug, payload, buyer=user, storage=storage)
     return response(True, "Review submitted", 201, data)
 
 
@@ -189,9 +193,12 @@ async def edit_resource_review(
     payload: ResourceReviewUpdateInput,
     user: CurrentStudent,
     db: DBSession,
+    storage: ApiStorage,
 ) -> JSONResponse:
     """Update the authenticated user's own note review."""
-    data = await update_resource_review(db, slug, review_id, payload, reviewer=user)
+    data = await update_resource_review(
+        db, slug, review_id, payload, reviewer=user, storage=storage
+    )
     return response(True, "Review updated", 200, data)
 
 

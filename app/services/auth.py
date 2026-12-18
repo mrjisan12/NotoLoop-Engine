@@ -146,16 +146,25 @@ async def signup_student(
         raise HTTPException(503, "Student registration is unavailable. Run the initial seeder.")
 
     normalized_code = (payload.referral_code or "").strip().upper()
-    if normalized_code == FREE_SIGNUP_REFERRAL_CODE:
-        referral: ReferralCode | None = await validate_signup_referral_code(
-            db, FREE_SIGNUP_REFERRAL_CODE
+    if settings.SIGNUP_FEE_ENABLED:
+        if normalized_code == FREE_SIGNUP_REFERRAL_CODE:
+            referral: ReferralCode | None = await validate_signup_referral_code(
+                db, FREE_SIGNUP_REFERRAL_CODE
+            )
+            signup_fee_amount = 0
+            registration_payment_status = "free"
+        else:
+            referral = None
+            signup_fee_amount = SIGNUP_FEE_BDT
+            registration_payment_status = "payment_required"
+    else:
+        referral = (
+            await validate_signup_referral_code(db, normalized_code)
+            if normalized_code
+            else None
         )
         signup_fee_amount = 0
         registration_payment_status = "free"
-    else:
-        referral = None
-        signup_fee_amount = SIGNUP_FEE_BDT
-        registration_payment_status = "payment_required"
 
     profile_values = await validated_profile_values(db, payload.profile) if payload.profile else {}
 
@@ -294,10 +303,14 @@ async def verify_signup_otp(
         )
     )
 
-    if user.registration_payment_status not in {"free", "paid"}:
+    if settings.SIGNUP_FEE_ENABLED and user.registration_payment_status not in {"free", "paid"}:
         user.status = UserStatus.PENDING
         await db.commit()
         return await get_user(db, user.id), None, None
+
+    if user.registration_payment_status not in {"free", "paid"}:
+        user.registration_payment_status = "free"
+        user.signup_fee_amount = 0
 
     user.status = UserStatus.ACTIVE
     user.last_login_at = now
@@ -383,10 +396,15 @@ async def login_student(db: AsyncSession, identifier: str, password: str) -> tup
             "Email not verified. Please verify your account with the 6-digit OTP.",
         )
     if user.registration_payment_status not in {"free", "paid"}:
-        raise HTTPException(
-            402,
-            f"Registration payment of BDT {user.signup_fee_amount or SIGNUP_FEE_BDT} is required before you can sign in.",
-        )
+        if settings.SIGNUP_FEE_ENABLED:
+            raise HTTPException(
+                402,
+                f"Registration payment of BDT {user.signup_fee_amount or SIGNUP_FEE_BDT} is required before you can sign in.",
+            )
+        user.registration_payment_status = "free"
+        user.signup_fee_amount = 0
+        if user.status == UserStatus.PENDING:
+            user.status = UserStatus.ACTIVE
     if not is_enabled(user):
         raise HTTPException(403, "Your account is inactive or suspended. Contact support.")
 

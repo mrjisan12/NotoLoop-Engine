@@ -102,20 +102,32 @@ async def send_registration_success_email(
     sender: EmailSender, *, to_email: str, full_name: str
 ) -> None:
     safe_name = escape(full_name)
+    frontend_origin = (
+        settings.CORS_ORIGINS[0] if settings.CORS_ORIGINS else "http://localhost:3000"
+    ).rstrip("/")
+    login_url = f"{frontend_origin}/login"
+    safe_login_url = escape(login_url, quote=True)
     text = (
         f"Welcome to NotoLoop, {full_name}!\n\n"
-        "Your email has been verified and your student account is now registered.\n"
-        "Next step: sign in and complete your profile and store details to get approved and launch your study hub."
+        "Your account verification is complete. Please login to access your NotoLoop account.\n\n"
+        f"Login here: {login_url}"
     )
     html = _wrap_html(
-        "Welcome to NotoLoop!",
+        "Account Verification Complete",
         f"<p>Hi {safe_name},</p>"
-        "<p>Your email has been verified and your student account is successfully registered.</p>"
-        "<p>Sign in to complete your academic, store, and payout details for admin approval.</p>",
+        "<p>Your account verification is complete! Please login to access your NotoLoop dashboard, browse notes, and set up your study hub.</p>"
+        "<p style=\"margin:24px 0;\">"
+        f"<a href=\"{safe_login_url}\" "
+        "style=\"display:inline-block;padding:12px 24px;background:#003366;color:#ffffff;"
+        "text-decoration:none;font-weight:bold;border-radius:10px;border:2px solid #84CC16;\">"
+        "Login to NotoLoop"
+        "</a>"
+        "</p>"
+        f"<p style=\"color:#475569;font-size:12px;\">Or copy this link into your browser: {safe_login_url}</p>",
     )
     await sender.send(
         to_email=to_email,
-        subject="Welcome to NotoLoop — Registration Successful",
+        subject="Welcome to NotoLoop — Account Verification Complete",
         text_body=text,
         html_body=html,
     )
@@ -238,6 +250,117 @@ async def send_store_inquiry_email(
     await sender.send(
         to_email=to_email,
         subject=f"[NotoLoop Store Inquiry] {subject_line}",
+        text_body=text,
+        html_body=html,
+    )
+
+
+async def send_payment_invoice_email(
+    sender: EmailSender,
+    *,
+    to_email: str,
+    full_name: str,
+    invoice_number: str,
+    eps_transaction_id: str | None,
+    resource_title: str,
+    course_code: str | None,
+    amount_bdt: int,
+    payment_method: str,
+    paid_at_str: str,
+) -> None:
+    safe_name = escape(full_name)
+    safe_invoice = escape(invoice_number)
+    safe_eps_tx = escape(eps_transaction_id or "—")
+    safe_title = escape(resource_title)
+    safe_course = escape(course_code or "Academic Resource")
+    safe_method = escape(payment_method)
+    safe_paid_at = escape(paid_at_str)
+    frontend_origin = (
+        settings.CORS_ORIGINS[0] if settings.CORS_ORIGINS else "http://localhost:3000"
+    ).rstrip("/")
+    library_url = f"{frontend_origin}/account/my-purchases"
+    safe_library_url = escape(library_url, quote=True)
+
+    text = (
+        f"Hi {full_name},\n\n"
+        f"Thank you for your purchase on NotoLoop!\n\n"
+        f"Payment Invoice\n"
+        f"Invoice / Reference: {invoice_number}\n"
+        f"EPS Transaction ID: {eps_transaction_id or 'N/A'}\n"
+        f"Date: {paid_at_str}\n"
+        f"Payment Method: {payment_method}\n"
+        f"Resource: {resource_title} ({course_code or 'Academic Resource'})\n"
+        f"Total Paid: BDT {amount_bdt}\n"
+        f"Status: Confirmed\n\n"
+        f"Open your purchased notes here: {library_url}\n"
+    )
+
+    body_html = (
+        "<div style=\"background:linear-gradient(135deg,#003366 0%,#0b4a8a 100%);"
+        "border-radius:14px;padding:18px 20px;margin-bottom:20px;color:#ffffff;\">"
+        "<table style=\"width:100%;border-collapse:collapse;\"><tr>"
+        "<td style=\"vertical-align:middle;\">"
+        "<span style=\"font-size:18px;font-weight:800;letter-spacing:-0.02em;\">notoloop</span>"
+        "<div style=\"font-size:11px;color:#cbd5e1;margin-top:2px;\">Academic Resource Marketplace</div>"
+        "</td>"
+        "<td style=\"text-align:right;vertical-align:middle;\">"
+        "<span style=\"display:inline-block;background:#84CC16;color:#003366;font-size:11px;"
+        "font-weight:800;padding:5px 12px;border-radius:999px;text-transform:uppercase;\">"
+        "Payment Invoice</span>"
+        "</td>"
+        "</tr></table>"
+        "</div>"
+        f"<p style=\"margin:0 0 12px;\">Hi <strong>{safe_name}</strong>,</p>"
+        "<p style=\"margin:0 0 18px;color:#334155;\">"
+        "Your payment has been confirmed and your resource is now unlocked in your library.</p>"
+        "<div style=\"background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;"
+        "padding:16px;margin-bottom:18px;\">"
+        "<table style=\"width:100%;border-collapse:collapse;font-size:13px;\">"
+        f"<tr><td style=\"padding:5px 0;color:#64748b;\">Invoice / Ref</td>"
+        f"<td style=\"padding:5px 0;text-align:right;font-weight:700;color:#0f172a;\">{safe_invoice}</td></tr>"
+        f"<tr><td style=\"padding:5px 0;color:#64748b;\">Gateway Tx ID</td>"
+        f"<td style=\"padding:5px 0;text-align:right;font-weight:600;color:#0f172a;\">{safe_eps_tx}</td></tr>"
+        f"<tr><td style=\"padding:5px 0;color:#64748b;\">Date</td>"
+        f"<td style=\"padding:5px 0;text-align:right;color:#0f172a;\">{safe_paid_at}</td></tr>"
+        f"<tr><td style=\"padding:5px 0;color:#64748b;\">Payment Method</td>"
+        f"<td style=\"padding:5px 0;text-align:right;font-weight:600;color:#003366;\">{safe_method}</td></tr>"
+        f"<tr><td style=\"padding:5px 0;color:#64748b;\">Status</td>"
+        "<td style=\"padding:5px 0;text-align:right;\">"
+        "<span style=\"display:inline-block;background:#dcfce7;color:#166534;font-size:11px;"
+        "font-weight:700;padding:2px 8px;border-radius:999px;\">Confirmed</span>"
+        "</td></tr>"
+        "</table>"
+        "</div>"
+        "<div style=\"border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;margin-bottom:20px;\">"
+        "<div style=\"background:#f1f5f9;padding:10px 16px;font-size:11px;font-weight:700;"
+        "text-transform:uppercase;color:#475569;letter-spacing:0.04em;\">Itemized Summary</div>"
+        "<table style=\"width:100%;border-collapse:collapse;font-size:13px;\">"
+        "<tr>"
+        f"<td style=\"padding:12px 16px;\"><strong style=\"color:#003366;\">{safe_title}</strong>"
+        f"<div style=\"font-size:11px;color:#64748b;margin-top:2px;\">{safe_course}</div></td>"
+        f"<td style=\"padding:12px 16px;text-align:right;font-weight:800;color:#0f172a;white-space:nowrap;\">"
+        f"BDT {amount_bdt}</td>"
+        "</tr>"
+        "<tr style=\"border-top:1px solid #e2e8f0;background:#f8fafc;\">"
+        "<td style=\"padding:10px 16px;font-weight:700;color:#0f172a;\">Total Paid</td>"
+        f"<td style=\"padding:10px 16px;text-align:right;font-weight:800;font-size:15px;color:#003366;\">"
+        f"BDT {amount_bdt}</td>"
+        "</tr>"
+        "</table>"
+        "</div>"
+        "<p style=\"margin:22px 0 8px;text-align:center;\">"
+        f"<a href=\"{safe_library_url}\" "
+        "style=\"display:inline-block;padding:12px 26px;background:#003366;color:#ffffff;"
+        "text-decoration:none;font-weight:700;border-radius:10px;border:2px solid #84CC16;\">"
+        "Open My Purchased Resources"
+        "</a>"
+        "</p>"
+    )
+
+    html = _wrap_html("Payment Confirmation & Invoice", body_html)
+    await sender.send(
+        to_email=to_email,
+        subject=f"NotoLoop Payment Invoice — {resource_title} ({invoice_number})",
         text_body=text,
         html_body=html,
     )
