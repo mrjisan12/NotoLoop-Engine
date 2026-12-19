@@ -331,6 +331,19 @@ async def verify_signup_otp(
     return await get_user(db, user.id), access_token, raw_refresh
 
 
+def _can_reset_password(user: User) -> bool:
+    if not user.is_verified:
+        return False
+    if is_enabled(user):
+        return True
+    return (
+        not settings.SIGNUP_FEE_ENABLED
+        and user.is_active
+        and user.status == UserStatus.PENDING
+        and user.registration_payment_status == "payment_required"
+    )
+
+
 async def resend_otp_code(
     db: AsyncSession, email: str, purpose: VerificationPurpose, email_sender: EmailSender
 ) -> None:
@@ -343,7 +356,7 @@ async def resend_otp_code(
     if purpose == VerificationPurpose.SIGNUP and user.is_verified:
         raise HTTPException(400, "This email is already verified. Please sign in.")
 
-    if purpose == VerificationPurpose.RESET_PASSWORD and (not user.is_verified or not is_enabled(user)):
+    if purpose == VerificationPurpose.RESET_PASSWORD and not _can_reset_password(user):
         return
 
     latest = await db.scalar(
@@ -465,11 +478,15 @@ async def reset_student_password(db: AsyncSession, payload: ResetPasswordInput) 
     user, _ = await _verify_otp_record(
         db, str(payload.email), payload.otp, VerificationPurpose.RESET_PASSWORD
     )
-    if not user.is_verified or not is_enabled(user):
+    if not _can_reset_password(user):
         raise HTTPException(400, "Account is not eligible for password reset")
 
     now = datetime.now(UTC)
     user.password = await hash_password(payload.new_password)
+    if not settings.SIGNUP_FEE_ENABLED and user.status == UserStatus.PENDING and user.registration_payment_status == "payment_required":
+        user.registration_payment_status = "free"
+        user.signup_fee_amount = 0
+        user.status = UserStatus.ACTIVE
 
     # Invalidate reset OTPs and revoke all active refresh tokens.
     await db.execute(
