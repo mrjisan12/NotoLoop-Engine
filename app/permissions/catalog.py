@@ -25,6 +25,7 @@ RESOURCE_MODULES = {
     "promo_popups": "Promo Popups",
     "suggestions": "Suggestions Box",
     "transactions": "Transaction Summary",
+    "chatbot_faqs": "Chatbot Knowledge Base",
 }
 
 

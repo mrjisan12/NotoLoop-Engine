@@ -1,0 +1,128 @@
+{% extends "admin/base.html" %}
+{% from 'components/forms.html' import csrf with context %}
+{% block content %}
+  <div class="page-heading">
+    <div>
+      <span class="eyebrow">AI CHATBOT</span>
+      <h1>
+        Chatbot Knowledge Base<span class="heading-dot">.</span>
+      </h1>
+      <p>Manage Q&amp;A entries used by NotoLoop's hybrid semantic chatbot.</p>
+    </div>
+    <div class="row-actions">
+      {% if can(admin_user, "chatbot_faqs:create") %}
+        <form method="post" action="{{ url_for('admin_chatbot_faqs_sync') }}">
+          {{ csrf() }}
+          <button class="button button-secondary" type="submit">Sync .docx Folder</button>
+        </form>
+        <a class="button button-primary"
+           href="{{ url_for('admin_chatbot_faqs_create') }}">{{ icon("plus") }} Add FAQ</a>
+      {% endif %}
+    </div>
+  </div>
+  <section class="panel">
+    <div class="table-toolbar">
+      <h2>
+        Knowledge Base Entries <span class="count-pill">{{ count }}</span>
+      </h2>
+      <form class="search-form" method="get">
+        <select name="category"
+                aria-label="Filter by category"
+                onchange="this.form.submit()">
+          <option value="">All categories</option>
+          {% for cat in categories %}
+            <option value="{{ cat }}"
+                    {% if category_filter == cat %}selected{% endif %}>{{ cat }}</option>
+          {% endfor %}
+        </select>
+        {{ icon("search") }}
+        <input type="search"
+               name="q"
+               value="{{ q }}"
+               maxlength="100"
+               placeholder="Search code, question, answer, keywords..."
+               aria-label="Search chatbot FAQs">
+        <button class="button button-secondary button-small" type="submit">Search</button>
+      </form>
+    </div>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Code &amp; Category</th>
+            <th>Question &amp; Answer</th>
+            <th>Status</th>
+            <th class="actions-col">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in rows %}
+            <tr>
+              <td data-label="ID"><code>#{{ row.id }}</code></td>
+              <td data-label="Code & Category">
+                {% if row.code %}
+                  <code style="display: block; font-weight: 700;">{{ row.code }}</code>
+                {% endif %}
+                <span class="badge badge-neutral" style="margin-top: 4px;">{{ row.category }}</span>
+              </td>
+              <td data-label="Question & Answer" style="max-width: 480px;">
+                <strong style="display: block; margin-bottom: 4px;">{{ row.question }}</strong>
+                <div style="font-size: 12px; color: var(--text-muted); line-height: 1.45;">
+                  {{ row.answer[:220] }}{% if row.answer|length > 220 %}...{% endif %}
+                </div>
+              </td>
+              <td data-label="Status">
+                <span class="badge {{ 'badge-green' if row.is_active else 'badge-neutral' }}">
+                  {{ "Active" if row.is_active else "Paused" }}
+                </span>
+              </td>
+              <td class="actions-col">
+                <div class="row-actions">
+                  {% if can(admin_user, "chatbot_faqs:update") %}
+                    <form method="post"
+                          action="{{ url_for('admin_chatbot_faqs_toggle', record_id=row.id) }}">
+                      {{ csrf() }}
+                      <button class="button button-secondary button-small" type="submit">
+                        {{ "Pause" if row.is_active else "Activate" }}
+                      </button>
+                    </form>
+                    <a class="button button-secondary button-small"
+                       href="{{ url_for('admin_chatbot_faqs_edit', record_id=row.id) }}">Edit</a>
+                  {% endif %}
+                  {% if can(admin_user, "chatbot_faqs:delete") %}
+                    <form method="post"
+                          action="{{ url_for('admin_chatbot_faqs_delete', record_id=row.id) }}"
+                          data-confirm="Delete FAQ '{{ row.question }}'?">
+                      {{ csrf() }}
+                      <button class="button button-danger button-small" type="submit">Delete</button>
+                    </form>
+                  {% endif %}
+                </div>
+              </td>
+            </tr>
+          {% else %}
+            <tr>
+              <td colspan="5" class="empty-row">No chatbot FAQ entries found. Click "Sync .docx Folder" or "Add FAQ".</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if total_pages > 1 %}
+      <div class="pagination-bar">
+        <span class="muted">Page {{ page }} of {{ total_pages }}</span>
+        <div class="row-actions">
+          {% if page > 1 %}
+            <a class="button button-secondary button-small"
+               href="{{ url_for('admin_chatbot_faqs') }}?page={{ page - 1 }}{% if category_filter %}&category={{ category_filter|urlencode }}{% endif %}{% if q %}&q={{ q|urlencode }}{% endif %}">Previous</a>
+          {% endif %}
+          {% if page < total_pages %}
+            <a class="button button-secondary button-small"
+               href="{{ url_for('admin_chatbot_faqs') }}?page={{ page + 1 }}{% if category_filter %}&category={{ category_filter|urlencode }}{% endif %}{% if q %}&q={{ q|urlencode }}{% endif %}">Next</a>
+          {% endif %}
+        </div>
+      </div>
+    {% endif %}
+  </section>
+{% endblock %}

@@ -1,0 +1,64 @@
+{% extends "admin/base.html" %}
+{% from 'components/forms.html' import csrf, field, error_summary with context %}
+{% block content %}
+  <a class="back-link" href="{{ url_for('admin_chatbot_faqs') }}">← Back to chatbot knowledge base</a>
+  <div class="page-heading">
+    <div>
+      <span class="eyebrow">AI CHATBOT</span>
+      <h1>
+        {{ title|capitalize }}<span class="heading-dot">.</span>
+      </h1>
+      <p>Changes are immediately indexed for the live student chatbot.</p>
+    </div>
+  </div>
+  <form method="post"
+        class="panel form-panel"
+        action="{{ url_for('admin_chatbot_faqs_edit_submit', record_id=target.id) if target else url_for('admin_chatbot_faqs_create_submit') }}">
+    {{ csrf() }}
+    {{ error_summary() }}
+    <div class="form-grid">
+      {{ field('code', 'Code (optional)', maxlength=40, placeholder='e.g. NL-ACC-013') }}
+      {{ field('category', 'Category', required=true, maxlength=120, placeholder='e.g. Getting started and accounts') }}
+      <div class="field full-width">
+        <label for="question">Question <span class="required">*</span></label>
+        <input id="question"
+               type="text"
+               name="question"
+               required
+               maxlength="500"
+               value="{{ values.get('question', '') }}">
+        {% if errors.get("question") %}<small class="field-error">{{ errors['question'] }}</small>{% endif %}
+      </div>
+      <div class="field full-width">
+        <label for="answer">Answer <span class="required">*</span></label>
+        <textarea id="answer" name="answer" rows="5" required>{{ values.get('answer', '') }}</textarea>
+        {% if errors.get("answer") %}<small class="field-error">{{ errors['answer'] }}</small>{% endif %}
+      </div>
+      <div class="field full-width">
+        <label for="keywords">Extra Keywords / Banglish Synonyms (comma-separated)</label>
+        <input id="keywords"
+               type="text"
+               name="keywords"
+               maxlength="500"
+               value="{{ values.get('keywords', '') }}"
+               placeholder="e.g. otp, mail, ashe na, verify">
+      </div>
+      {{ field('action_label', 'Action Button Label (optional)', maxlength=80, placeholder='e.g. Sign Up Free') }}
+      {{ field('action_url', 'Action Button URL (optional)', maxlength=255, placeholder='e.g. /signup') }}
+      {{ field('sort_order', 'Sort order', type='number', placeholder='0') }}
+      <div class="field checkbox-field full-width">
+        <label class="checkbox-label">
+          <input type="checkbox"
+                 name="is_active"
+                 value="1"
+                 {% if values.get('is_active') %}checked{% endif %}>
+          <span>Active (searchable by chatbot)</span>
+        </label>
+      </div>
+    </div>
+    <div class="form-actions">
+      <button class="button button-primary" type="submit">{{ "Save changes" if target else "Add FAQ" }}</button>
+      <a class="button button-secondary" href="{{ url_for('admin_chatbot_faqs') }}">Cancel</a>
+    </div>
+  </form>
+{% endblock %}

@@ -1,6 +1,7 @@
 """Import every model so migrations discover the complete database schema."""
 
 from app.models.blog import BlogPost
+from app.models.chatbot import ChatbotFaq
 from app.models.profile import UserProfile
 from app.models.promo import PromoPopup
 from app.models.rbac import Permission, Role, role_permissions
@@ -24,6 +25,7 @@ from app.models.verification import EmailVerification, VerificationPurpose
 
 __all__ = [
     "BlogPost",
+    "ChatbotFaq",
     "DocumentType",
     "EmailVerification",
     "Institution",

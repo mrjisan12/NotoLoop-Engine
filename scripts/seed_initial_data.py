@@ -16,6 +16,7 @@ from app.permissions.catalog import (
 from app.repositories.users import user_query
 from app.schemas.admin import AdminUserInput
 from app.services.academic_catalog import seed_academic_catalog
+from app.services.chatbot_kb import seed_chatbot_faqs
 
 MODERATOR_PERMISSIONS = {
     "users:read",
@@ -138,6 +139,7 @@ async def seed_initial_data(db: AsyncSession, app=None) -> User:
             )
         )
     await seed_academic_catalog(db)
+    await seed_chatbot_faqs(db)
     await db.commit()
     return admin
 

@@ -6,6 +6,7 @@ from app.api.v1.endpoints import (
     admin_moderation,
     auth,
     blogs,
+    chatbot,
     dashboard,
     health,
     my_resources,
@@ -30,3 +31,4 @@ api_router.include_router(admin_moderation.router, prefix="/admin", tags=["Admin
 api_router.include_router(payments.router, prefix="/payments", tags=["EPS payment gateway"])
 api_router.include_router(blogs.public_router, prefix="/blogs", tags=["Public academic blog"])
 api_router.include_router(blogs.my_router, prefix="/my-blogs", tags=["Student blog management"])
+api_router.include_router(chatbot.router, prefix="/chatbot", tags=["AI Chatbot knowledge base"])

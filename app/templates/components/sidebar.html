@@ -51,6 +51,7 @@
       ('transactions', 'Transaction Summary', 'admin_transactions', 'transactions:read', 'activity'),
       ('promo_popups', 'Promo Popups', 'admin_promo_popups', 'promo_popups:read', 'note'),
       ('suggestions', 'Suggestions Box', 'admin_suggestions', 'suggestions:read', 'activity'),
+      ('chatbot_faqs', 'Chatbot KB', 'admin_chatbot_faqs', 'chatbot_faqs:read', 'note'),
       ('referral_codes', 'Referral Codes', 'admin_referral_codes', 'referral_codes:read', 'key')
     ] %}
       {% if not permission or can(admin_user, permission) %}
