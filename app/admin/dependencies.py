@@ -5,11 +5,20 @@ from typing import Annotated
 from urllib.parse import urlsplit
 
 from fastapi import Depends, HTTPException, Request
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.security import password_fingerprint
-from app.models import User
+from app.models import (
+    ContactRequest,
+    ResourceStatus,
+    StoreResource,
+    Suggestion,
+    User,
+    WithdrawalRequest,
+    WithdrawalStatus,
+)
 from app.permissions.policies import is_staff
 from app.repositories.users import get_user
 from app.services.email import EmailSender
@@ -47,6 +56,43 @@ async def current_admin(request: Request, db: AdminDB) -> User:
     # rollbacks; templates must never trigger implicit async database loads.
     db.expunge_all()
     request.state.admin_user = user
+    request.state.unread_contact_count = int(
+        (
+            await db.scalar(
+                select(func.count(ContactRequest.id)).where(ContactRequest.is_read.is_(False))
+            )
+        )
+        or 0
+    )
+    request.state.pending_notes_count = int(
+        (
+            await db.scalar(
+                select(func.count(StoreResource.id)).where(
+                    StoreResource.status == ResourceStatus.IN_REVIEW.value,
+                    StoreResource.is_active.is_(True),
+                )
+            )
+        )
+        or 0
+    )
+    request.state.pending_withdrawals_count = int(
+        (
+            await db.scalar(
+                select(func.count(WithdrawalRequest.id)).where(
+                    WithdrawalRequest.status == WithdrawalStatus.APPROVAL_PENDING.value
+                )
+            )
+        )
+        or 0
+    )
+    request.state.unread_suggestions_count = int(
+        (
+            await db.scalar(
+                select(func.count(Suggestion.id)).where(Suggestion.is_read.is_(False))
+            )
+        )
+        or 0
+    )
     return user
 
 

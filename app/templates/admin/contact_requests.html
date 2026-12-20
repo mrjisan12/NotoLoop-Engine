@@ -1,0 +1,125 @@
+{% extends "admin/base.html" %}
+{% from 'components/forms.html' import csrf with context %}
+{% block content %}
+  <div class="page-heading">
+    <div>
+      <span class="eyebrow">STUDENT &amp; VISITOR SUPPORT</span>
+      <h1>
+        Contact Requests<span class="heading-dot">.</span>
+      </h1>
+      <p>Queries submitted through the Contact Us page. Mark requests as read once handled.</p>
+    </div>
+    {% if unread_contact_count > 0 and can(admin_user, "contact_requests:update") %}
+      <form method="post" action="{{ url_for('admin_contact_requests_mark_all_read') }}">
+        {{ csrf() }}
+        <button class="button button-primary" type="submit">
+          {{ icon("check") }} Mark All as Read ({{ unread_contact_count }})
+        </button>
+      </form>
+    {% endif %}
+  </div>
+  <section class="panel">
+    <div class="table-toolbar">
+      <h2>
+        Contact Inquiries <span class="count-pill">{{ count }}</span>
+      </h2>
+      <div class="row-actions">
+        {% for key, label in [('all', 'All'), ('unread', 'Unread'), ('read', 'Read')] %}
+          <a class="button button-small {{ 'button-primary' if status_filter == key else 'button-secondary' }}"
+             href="{{ url_for('admin_contact_requests') }}?status={{ key }}{% if q %}&q={{ q|urlencode }}{% endif %}">{{ label }}</a>
+        {% endfor %}
+      </div>
+      <form class="search-form" method="get">
+        {% if status_filter and status_filter != "all" %}
+          <input type="hidden" name="status" value="{{ status_filter }}">
+        {% endif %}
+        {{ icon("search") }}
+        <input type="search"
+               name="q"
+               value="{{ q }}"
+               maxlength="100"
+               placeholder="Search name, email, or query..."
+               aria-label="Search contact requests">
+        <button class="button button-secondary button-small" type="submit">Search</button>
+      </form>
+    </div>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Sender</th>
+            <th>Query</th>
+            <th>Status</th>
+            <th>Submitted</th>
+            <th class="actions-col">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in rows %}
+            <tr style="{% if not row.is_read %}background: #fffbeb;{% endif %}">
+              <td data-label="ID"><code>#{{ row.id }}</code></td>
+              <td data-label="Sender">
+                <strong>{{ row.name }}</strong>
+                <small style="display: block; color: var(--text-muted);">{{ row.email }}</small>
+              </td>
+              <td data-label="Query" style="max-width: 420px; white-space: pre-wrap; word-break: break-word;">{{ row.query }}</td>
+              <td data-label="Status">
+                {% if not row.is_read %}
+                  <span class="badge"
+                        style="background: #fee2e2; color: #b91c1c; border: 1px solid #fecaca; font-weight: 700;">
+                    New / Unread
+                  </span>
+                {% else %}
+                  <span class="badge badge-green">Read</span>
+                {% endif %}
+              </td>
+              <td data-label="Submitted">{{ row.created_at.strftime('%Y-%m-%d %H:%M') if row.created_at else '—' }}</td>
+              <td class="actions-col">
+                <div class="row-actions">
+                  {% if can(admin_user, "contact_requests:update") %}
+                    <form method="post"
+                          action="{{ url_for('admin_contact_requests_toggle', record_id=row.id) }}">
+                      {{ csrf() }}
+                      <button class="button button-small {{ 'button-primary' if not row.is_read else 'button-secondary' }}"
+                              type="submit">
+                        {{ "Mark Read" if not row.is_read else "Mark Unread" }}
+                      </button>
+                    </form>
+                  {% endif %}
+                  {% if can(admin_user, "contact_requests:delete") %}
+                    <form method="post"
+                          action="{{ url_for('admin_contact_requests_delete', record_id=row.id) }}"
+                          data-confirm="Delete contact request #{{ row.id }}?">
+                      {{ csrf() }}
+                      <button class="button button-danger button-small" type="submit">Delete</button>
+                    </form>
+                  {% endif %}
+                </div>
+              </td>
+            </tr>
+          {% else %}
+            <tr>
+              <td colspan="6" class="empty-row">No contact requests found.</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if total_pages > 1 %}
+      <div class="pagination-bar">
+        <span class="muted">Page {{ page }} of {{ total_pages }}</span>
+        <div class="row-actions">
+          {% if page > 1 %}
+            <a class="button button-secondary button-small"
+               href="{{ url_for('admin_contact_requests') }}?page={{ page - 1 }}{% if status_filter and status_filter != 'all' %}&status={{ status_filter }}{% endif %}{% if q %}&q={{ q|urlencode }}{% endif %}">Previous</a>
+          {% endif %}
+          {% if page < total_pages %}
+            <a class="button button-secondary button-small"
+               href="{{ url_for('admin_contact_requests') }}?page={{ page + 1 }}{% if status_filter and status_filter != 'all' %}&status={{ status_filter }}{% endif %}{% if q %}&q={{ q|urlencode }}{% endif %}">Next</a>
+          {% endif %}
+        </div>
+      </div>
+    {% endif %}
+  </section>
+{% endblock %}

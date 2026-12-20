@@ -290,11 +290,16 @@ async def test_dashboard_library_analytics_transactions_and_withdrawals(auth_app
 
     wd_ok = await auth_app.client.post(
         "/api/v1/users/me/withdrawals",
-        json={"amount": 150, "policy_acknowledged": True},
+        json={
+            "amount": 150,
+            "policy_acknowledged": True,
+            "student_note": "Please process before Friday",
+        },
         headers=seller_headers,
     )
     assert wd_ok.status_code == 201, wd_ok.text
     assert wd_ok.json()["data"]["status"] == "Approval Pending"
+    assert wd_ok.json()["data"]["student_note"] == "Please process before Friday"
 
     # Transactions show account_balance = 200 after 150 withdrawal
     tx = await auth_app.client.get("/api/v1/users/me/transactions", headers=seller_headers)

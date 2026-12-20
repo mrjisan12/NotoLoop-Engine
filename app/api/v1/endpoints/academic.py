@@ -7,7 +7,8 @@ from app.api.dependencies import ApiStorage, DBSession
 from app.core.cache import build_cache_key, cached_json_response
 from app.core.responses import response
 from app.core.security import auth_rate_limiter
-from app.models import PromoPopup, Suggestion
+from app.models import ContactRequest, PromoPopup, Suggestion
+from app.schemas.contact import ContactCreateInput, ContactRead
 from app.schemas.promo import PromoPopupRead
 from app.schemas.response import ApiResponse
 from app.schemas.suggestion import SuggestionCreateInput, SuggestionRead
@@ -226,6 +227,47 @@ async def submit_suggestion(
             user_email=row.user_email,
             rating=row.rating,
             description=row.description,
+            created_at=row.created_at,
+        ),
+    )
+
+
+@router.post(
+    "/contact",
+    response_model=ApiResponse[ContactRead],
+    status_code=201,
+    responses={
+        429: {"model": ApiResponse[None], "description": "Too many contact requests"},
+    },
+)
+async def submit_contact_request(
+    payload: ContactCreateInput,
+    request: Request,
+    db: DBSession,
+    user: OptionalStudentStrict,
+) -> JSONResponse:
+    """Submit a Contact Us inquiry and store it for admin review."""
+    auth_rate_limiter.check(request, "contact-us")
+    row = ContactRequest(
+        user_id=user.id if user is not None else None,
+        name=payload.name,
+        email=str(payload.email),
+        query=payload.query,
+        is_read=False,
+    )
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    return response(
+        True,
+        "Your message has been sent! We will get back to you soon.",
+        201,
+        ContactRead(
+            id=row.id,
+            name=row.name,
+            email=row.email,
+            query=row.query,
+            is_read=row.is_read,
             created_at=row.created_at,
         ),
     )

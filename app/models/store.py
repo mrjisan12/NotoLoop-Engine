@@ -254,6 +254,7 @@ class WithdrawalRequest(TimestampMixin, Base):
     policy_acknowledged: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     reference_code: Mapped[str] = mapped_column(String(40), unique=True, index=True)
     proof_image_key: Mapped[str | None] = mapped_column(String(255))
+    student_note: Mapped[str | None] = mapped_column(Text)
     admin_note: Mapped[str | None] = mapped_column(Text)
 
     user: Mapped[User] = relationship(lazy="raise")  # noqa: F821

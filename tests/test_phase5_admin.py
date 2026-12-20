@@ -91,7 +91,11 @@ async def test_admin_notes_stores_reviews_and_withdrawals_workflows(auth_app):
     # Student raises a withdrawal request
     wd_res = await auth_app.client.post(
         "/api/v1/users/me/withdrawals",
-        json={"amount": 200, "policy_acknowledged": True},
+        json={
+            "amount": 200,
+            "policy_acknowledged": True,
+            "student_note": "Urgent payout for semester fee",
+        },
         headers=seller_headers,
     )
     assert wd_res.status_code == 201, wd_res.text
@@ -131,7 +135,7 @@ async def test_admin_notes_stores_reviews_and_withdrawals_workflows(auth_app):
     assert (await auth_app.client.get("/api/v1/stores/adm_hub", headers=API_HEADERS)).status_code == 404
 
     # 3. Admin Reviews toggle
-    reviews_page = await auth_app.client.get("/admin/reviews")
+    reviews_page = await auth_app.client.get("/admin/reviews/notes")
     assert reviews_page.status_code == 200
     assert "Great admin test note!" in reviews_page.text
     toggle_rev = await auth_app.client.post(
@@ -143,13 +147,20 @@ async def test_admin_notes_stores_reviews_and_withdrawals_workflows(auth_app):
     async with auth_app.factory() as db:
         assert (await db.get(StoreReview, review_id)).is_active is False
 
-    # 4. Admin Withdrawals update + proof invoice upload
+    # 4. Admin Withdrawals list + detail page + proof invoice upload
     wd_page = await auth_app.client.get("/admin/withdrawals")
     assert wd_page.status_code == 200
+    assert "Urgent payout for semester fee" in wd_page.text
+    assert f"/admin/withdrawals/{wd_id}" in wd_page.text
+
+    wd_detail = await auth_app.client.get(f"/admin/withdrawals/{wd_id}")
+    assert wd_detail.status_code == 200
+    assert "Urgent payout for semester fee" in wd_detail.text
+
     upd_wd = await auth_app.client.post(
         f"/admin/withdrawals/{wd_id}/update",
         data={
-            "csrf_token": _csrf(wd_page.text),
+            "csrf_token": _csrf(wd_detail.text),
             "status": WithdrawalStatus.COMPLETE.value,
             "admin_note": "Transferred via bKash",
         },
@@ -157,6 +168,7 @@ async def test_admin_notes_stores_reviews_and_withdrawals_workflows(auth_app):
         headers={"Origin": "http://testserver"},
     )
     assert upd_wd.status_code == 303
+    assert upd_wd.headers["location"].endswith(f"/admin/withdrawals/{wd_id}")
 
     async with auth_app.factory() as db:
         wd_row = await db.get(WithdrawalRequest, wd_id)

@@ -52,6 +52,7 @@
       ('promo_popups', 'Promo Popups', 'admin_promo_popups', 'promo_popups:read', 'note'),
       ('suggestions', 'Suggestions Box', 'admin_suggestions', 'suggestions:read', 'activity'),
       ('chatbot_faqs', 'Chatbot KB', 'admin_chatbot_faqs', 'chatbot_faqs:read', 'note'),
+      ('contact_requests', 'Contact Request', 'admin_contact_requests', 'contact_requests:read', 'activity'),
       ('referral_codes', 'Referral Codes', 'admin_referral_codes', 'referral_codes:read', 'key')
     ] %}
       {% if not permission or can(admin_user, permission) %}
@@ -62,6 +63,10 @@
            {% if active_page == key %}aria-current="page"{% endif %}>
           <span class="nav-icon">{{ icon(glyph) }}</span>
           <span class="nav-link-text">{{ label }}</span>
+          {% set show_new = (key == 'contact_requests' and unread_contact_count > 0) or (key == 'notes' and pending_notes_count > 0) or (key == 'withdrawals' and pending_withdrawals_count > 0) or (key == 'suggestions' and unread_suggestions_count > 0) %}
+          {% if show_new %}
+            <span style="margin-left: auto; background: #dc2626; color: #ffffff; font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 999px; line-height: 1.3;">New</span>
+          {% endif %}
         </a>
       {% endif %}
     {% endfor %}

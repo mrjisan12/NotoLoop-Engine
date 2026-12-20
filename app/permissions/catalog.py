@@ -26,6 +26,7 @@ RESOURCE_MODULES = {
     "suggestions": "Suggestions Box",
     "transactions": "Transaction Summary",
     "chatbot_faqs": "Chatbot Knowledge Base",
+    "contact_requests": "Contact Requests",
 }
 
 

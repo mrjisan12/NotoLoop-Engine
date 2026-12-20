@@ -19,6 +19,10 @@ def render(request: Request, template: str, *, status_code: int = 200, **context
         status_code=status_code,
         context={
             "admin_user": getattr(request.state, "admin_user", None),
+            "unread_contact_count": getattr(request.state, "unread_contact_count", 0),
+            "pending_notes_count": getattr(request.state, "pending_notes_count", 0),
+            "pending_withdrawals_count": getattr(request.state, "pending_withdrawals_count", 0),
+            "unread_suggestions_count": getattr(request.state, "unread_suggestions_count", 0),
             "csrf_token": token,
             "status_code": status_code,
             "flash": request.session.pop("flash", None),

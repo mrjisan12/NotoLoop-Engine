@@ -90,6 +90,7 @@ class WithdrawalCreateInput(BaseModel):
 
     amount: int = Field(ge=100, description="Minimum withdrawal amount is BDT 100")
     policy_acknowledged: bool
+    student_note: str | None = Field(default=None, max_length=1000)
 
 
 class WithdrawalRead(BaseModel):
@@ -100,6 +101,7 @@ class WithdrawalRead(BaseModel):
     payout_account: str
     status: str
     proof_image_url: str | None = None
+    student_note: str | None = None
     admin_note: str | None = None
     created_at: datetime
     updated_at: datetime

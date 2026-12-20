@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import selectinload
 
@@ -31,6 +31,7 @@ async def withdrawals_list(
             WithdrawalRequest.reference_code.ilike(pattern),
             WithdrawalRequest.payout_method.ilike(pattern),
             WithdrawalRequest.payout_account.ilike(pattern),
+            WithdrawalRequest.student_note.ilike(pattern),
             WithdrawalRequest.admin_note.ilike(pattern),
             WithdrawalRequest.user.has(
                 or_(
@@ -81,6 +82,34 @@ async def withdrawals_list(
     )
 
 
+@router.get("/{withdrawal_id}", name="admin_withdrawal_detail")
+async def withdrawal_detail(
+    request: Request,
+    withdrawal_id: int,
+    db: AdminDB,
+    storage: Storage,
+):
+    stmt = (
+        select(WithdrawalRequest)
+        .options(selectinload(WithdrawalRequest.user).selectinload(User.profile))
+        .where(WithdrawalRequest.id == withdrawal_id)
+    )
+    row = await db.scalar(stmt)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Withdrawal request not found.")
+
+    proof_url = storage.url(row.proof_image_key) if row.proof_image_key else None
+    return render(
+        request,
+        "withdrawal_detail.html",
+        title=f"Withdrawal {row.reference_code}",
+        active_page="withdrawals",
+        withdrawal=row,
+        proof_url=proof_url,
+        statuses=[s.value for s in WithdrawalStatus],
+    )
+
+
 @router.post(
     "/{withdrawal_id}/update",
     name="admin_withdrawals_update",
@@ -98,7 +127,12 @@ async def update_withdrawal(
     row = await find_or_404(db, WithdrawalRequest, withdrawal_id)
     valid_statuses = {s.value for s in WithdrawalStatus}
     if status not in valid_statuses:
-        return redirect(request, "admin_withdrawals", "Invalid withdrawal status.")
+        return redirect(
+            request,
+            "admin_withdrawal_detail",
+            "Invalid withdrawal status.",
+            withdrawal_id=row.id,
+        )
 
     old_proof = row.proof_image_key
     new_proof: str | None = None
@@ -128,4 +162,9 @@ async def update_withdrawal(
     if new_proof and old_proof and old_proof != new_proof:
         await delete_image(storage, old_proof, "withdrawal_proof", owner_id=row.user_id)
 
-    return redirect(request, "admin_withdrawals", f"Withdrawal {row.reference_code} updated to {status}.")
+    return redirect(
+        request,
+        "admin_withdrawal_detail",
+        f"Withdrawal {row.reference_code} updated to {status}.",
+        withdrawal_id=row.id,
+    )

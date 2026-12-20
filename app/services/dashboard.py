@@ -368,6 +368,7 @@ def _serialize_withdrawal(
         payout_account=row.payout_account,
         status=row.status,
         proof_image_url=proof_url,
+        student_note=row.student_note,
         admin_note=row.admin_note,
         created_at=row.created_at,
         updated_at=row.updated_at,
@@ -430,6 +431,7 @@ async def create_withdrawal_request(
         raise HTTPException(400, "Payout account details are incomplete.")
 
     profile.wallet_balance -= payload.amount
+    student_note = (payload.student_note or "").strip() or None
     req = WithdrawalRequest(
         user_id=user.id,
         amount=payload.amount,
@@ -438,6 +440,7 @@ async def create_withdrawal_request(
         status=WithdrawalStatus.APPROVAL_PENDING.value,
         policy_acknowledged=True,
         reference_code=f"WD-{secrets.token_hex(4).upper()}",
+        student_note=student_note,
     )
     db.add(req)
     await db.commit()

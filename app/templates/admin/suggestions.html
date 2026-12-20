@@ -9,13 +9,30 @@
       </h1>
       <p>Feedback and feature suggestions submitted by students and visitors from the website suggestion box.</p>
     </div>
+    {% if unread_suggestions_count > 0 and can(admin_user, "suggestions:update") %}
+      <form method="post" action="{{ url_for('admin_suggestions_mark_all_read') }}">
+        {{ csrf() }}
+        <button class="button button-primary" type="submit">
+          {{ icon("check") }} Mark All as Read ({{ unread_suggestions_count }})
+        </button>
+      </form>
+    {% endif %}
   </div>
   <section class="panel">
     <div class="table-toolbar">
       <h2>
         All suggestions <span class="count-pill">{{ count }}</span>
       </h2>
+      <div class="row-actions">
+        {% for key, label in [('all', 'All'), ('unread', 'Unread'), ('read', 'Read')] %}
+          <a class="button button-small {{ 'button-primary' if status_filter == key else 'button-secondary' }}"
+             href="{{ url_for('admin_suggestions') }}?status={{ key }}{% if rating_filter %}&rating={{ rating_filter }}{% endif %}{% if q %}&q={{ q|urlencode }}{% endif %}">{{ label }}</a>
+        {% endfor %}
+      </div>
       <form class="search-form" method="get">
+        {% if status_filter and status_filter != "all" %}
+          <input type="hidden" name="status" value="{{ status_filter }}">
+        {% endif %}
         <select name="rating"
                 aria-label="Filter by rating"
                 onchange="this.form.submit()">
@@ -49,7 +66,7 @@
         </thead>
         <tbody>
           {% for row in rows %}
-            <tr>
+            <tr style="{% if not row.is_read %}background: #fffbeb;{% endif %}">
               <td data-label="ID"><code>#{{ row.id }}</code></td>
               <td data-label="Submitted By">
                 {% if row.user_name or row.user_email %}
@@ -77,6 +94,16 @@
               <td data-label="Date">{{ row.created_at.strftime('%Y-%m-%d %H:%M') if row.created_at else '—' }}</td>
               <td class="actions-col">
                 <div class="row-actions">
+                  {% if can(admin_user, "suggestions:update") %}
+                    <form method="post"
+                          action="{{ url_for('admin_suggestions_toggle_read', record_id=row.id) }}">
+                      {{ csrf() }}
+                      <button class="button button-small {{ 'button-primary' if not row.is_read else 'button-secondary' }}"
+                              type="submit">
+                        {{ "Mark Read" if not row.is_read else "Mark Unread" }}
+                      </button>
+                    </form>
+                  {% endif %}
                   {% if can(admin_user, "suggestions:delete") %}
                     <form method="post"
                           action="{{ url_for('admin_suggestions_delete', record_id=row.id) }}"

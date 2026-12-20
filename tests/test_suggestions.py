@@ -66,9 +66,22 @@ async def test_suggestion_box_guest_and_authenticated_plus_admin_panel(auth_app)
     assert "Unknown user" in admin_page.text
     assert "Ayesha Rahman" in admin_page.text
     assert "suggest_student@nsu.edu.bd" in admin_page.text
+    assert ">New</span>" in admin_page.text
+
+    # Mark all suggestions as read -> red "New" tag disappears
+    token = _csrf(admin_page.text)
+    mark_res = await auth_app.client.post(
+        "/admin/suggestions/mark-all-read",
+        data={"csrf_token": token},
+        follow_redirects=False,
+    )
+    assert mark_res.status_code == 303
+    after_read = await auth_app.client.get("/admin/suggestions")
+    assert after_read.status_code == 200
+    assert ">New</span>" not in after_read.text
 
     # 4. Admin can delete a suggestion
-    token = _csrf(admin_page.text)
+    token = _csrf(after_read.text)
     del_res = await auth_app.client.post(
         f"/admin/suggestions/{guest_data['id']}/delete",
         data={"csrf_token": token},

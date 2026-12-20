@@ -1,0 +1,145 @@
+{% extends "admin/base.html" %}
+{% from 'components/forms.html' import csrf with context %}
+{% block content %}
+  {% set st_lower = (withdrawal.status or '')|lower %}
+  <a class="back-link" href="{{ url_for('admin_withdrawals') }}">← Back to withdrawals</a>
+  <div class="page-heading">
+    <div>
+      <span class="eyebrow">PAYOUT OPERATIONS · #{{ withdrawal.id }}</span>
+      <h1>
+        {{ withdrawal.reference_code }}<span class="heading-dot">.</span>
+      </h1>
+      <p>
+        Requested by {{ withdrawal.user.full_name if withdrawal.user else "User #" ~ withdrawal.user_id }}
+        {% if withdrawal.user %}(@{{ withdrawal.user.username }} · {{ withdrawal.user.email }}){% endif %}
+        on {{ withdrawal.created_at.strftime("%Y-%m-%d %H:%M UTC") }}
+      </p>
+    </div>
+    <div class="badge-list">
+      <span class="badge {% if st_lower == 'complete' %}badge-green{% elif st_lower in ['request approved', 'transfer in progress'] %}badge-amber{% else %}badge-neutral{% endif %}">
+        {{ withdrawal.status }}
+      </span>
+    </div>
+  </div>
+
+  <div class="form-layout">
+    <section class="panel form-panel">
+      <div class="section-title">
+        <h2>Request &amp; Payout Details</h2>
+        <p>Verify the student's payout account, requested amount, and optional note before transferring funds.</p>
+      </div>
+
+      <div class="detail-meta-grid">
+        <div>
+          <small class="text-muted">Withdrawal Amount</small>
+          <strong>{{ withdrawal.amount }} BDT</strong>
+        </div>
+        <div>
+          <small class="text-muted">Payout Method</small>
+          <strong>{{ withdrawal.payout_method }}</strong>
+        </div>
+        <div>
+          <small class="text-muted">Receiving Account</small>
+          <strong>{{ withdrawal.payout_account }}</strong>
+        </div>
+        <div>
+          <small class="text-muted">Policy Acknowledged</small>
+          <strong>{{ "Yes" if withdrawal.policy_acknowledged else "No" }}</strong>
+        </div>
+        <div>
+          <small class="text-muted">Student Wallet Balance</small>
+          <strong>
+            {% if withdrawal.user and withdrawal.user.profile %}
+              {{ withdrawal.user.profile.wallet_balance }} BDT
+            {% else %}
+              —
+            {% endif %}
+          </strong>
+        </div>
+        <div>
+          <small class="text-muted">Last Updated</small>
+          <strong>{{ withdrawal.updated_at.strftime("%Y-%m-%d %H:%M UTC") }}</strong>
+        </div>
+      </div>
+
+      <div class="section-title section-divider">
+        <h2>Student Note for Admin</h2>
+        {% if withdrawal.student_note %}
+          <p class="alert">{{ withdrawal.student_note }}</p>
+        {% else %}
+          <p class="text-muted">No optional note was provided by the student.</p>
+        {% endif %}
+      </div>
+
+      <div class="section-title section-divider">
+        <h2>Invoice / Transfer Proof</h2>
+        <p>Uploaded receipt or screenshot shared with the student once processed.</p>
+      </div>
+      {% if proof_url %}
+        <div class="proof-preview-box">
+          <a href="{{ proof_url }}" target="_blank" rel="noopener" class="text-link">Open full proof image ↗</a>
+          <div style="margin-top: 0.75rem;">
+            <img src="{{ proof_url }}"
+                 alt="Transfer proof for {{ withdrawal.reference_code }}"
+                 style="max-width: 100%; max-height: 420px; border-radius: 12px; border: 1px solid var(--border);">
+          </div>
+        </div>
+      {% else %}
+        <div class="empty-state">
+          {{ icon("withdraw") }}
+          <h3>No proof uploaded yet</h3>
+          <p>Upload a screenshot or transfer receipt using the processing panel on the right.</p>
+        </div>
+      {% endif %}
+    </section>
+
+    <aside class="panel completion-panel">
+      <div class="section-title">
+        <span class="stat-icon">{{ icon("shield") }}</span>
+        <h2>Process Withdrawal</h2>
+        <p>Current status: <strong>{{ withdrawal.status }}</strong></p>
+      </div>
+
+      {% if can(admin_user, "withdrawals:update") %}
+        <form method="post"
+              action="{{ url_for('admin_withdrawals_update', withdrawal_id=withdrawal.id) }}"
+              enctype="multipart/form-data"
+              class="approval-actions">
+          {{ csrf() }}
+          <div class="field">
+            <label for="status">Transfer Status</label>
+            <select id="status" name="status">
+              {% for st in statuses %}
+                <option value="{{ st }}" {% if withdrawal.status == st %}selected{% endif %}>{{ st }}</option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="admin_note">Transaction / Admin Note</label>
+            <textarea id="admin_note"
+                      name="admin_note"
+                      rows="4"
+                      maxlength="1000"
+                      placeholder="Add transaction ID, payout reference, or note for the student...">{{ withdrawal.admin_note or '' }}</textarea>
+          </div>
+
+          <div class="field">
+            <label for="proof">Upload Invoice Proof (optional)</label>
+            <input id="proof"
+                   type="file"
+                   name="proof"
+                   accept="image/png,image/jpeg,image/webp">
+            <small class="text-muted">PNG, JPG, or WebP up to 5 MB. Uploading replaces any previous proof.</small>
+          </div>
+
+          <button class="button button-primary button-full" type="submit">
+            {{ icon("check") }} Save Withdrawal Update
+          </button>
+        </form>
+      {% else %}
+        <p class="text-muted">You have read-only access to withdrawal requests.</p>
+      {% endif %}
+    </aside>
+  </div>
+{% endblock %}
