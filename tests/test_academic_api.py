@@ -1,6 +1,8 @@
+from sqlalchemy import select
 from test_admin import login, post
 
 from app.core.config import settings
+from app.models import Institution
 
 API_HEADERS = {"X-API-Token": settings.API_TOKEN.get_secret_value()}
 
@@ -44,7 +46,12 @@ async def test_study_levels_and_institutions_public_endpoints(auth_app):
     assert uni_data["total"] == 15
     assert len(uni_data["items"]) == 15
     popular_flags = [item["is_popular"] for item in uni_data["items"]]
-    assert popular_flags == sorted(popular_flags, reverse=True)
+    assert all(not flag for flag in popular_flags)
+
+    async with auth_app.factory() as db:
+        nsu_row = await db.scalar(select(Institution).where(Institution.slug == "nsu"))
+        nsu_row.is_popular = True
+        await db.commit()
 
     search_res = await auth_app.client.get(
         "/api/v1/institutions",
