@@ -1,0 +1,235 @@
+{% extends "admin/base.html" %}
+{% block content %}
+  <div class="page-heading">
+    <div>
+      <span class="eyebrow">FINANCE &amp; REVENUE</span>
+      <h1>
+        Transaction Summary<span class="heading-dot">.</span>
+      </h1>
+      <p>Complete breakdown of platform note sales, EPS gateway receipts, creator wallets, and payout settlements.</p>
+    </div>
+  </div>
+
+  <!-- Summary Stat Cards -->
+  <section class="stats-grid" style="margin-bottom: 24px;">
+    <article class="stat-card">
+      <div class="stat-heading">
+        <span>Total Platform Sales</span>
+        <span class="stat-icon">{{ icon("activity") }}</span>
+      </div>
+      <strong class="stat-value">BDT {{ "{:,}".format(total_sales_bdt) }}</strong>
+      <p>{{ total_sales_count }} completed note purchases</p>
+    </article>
+
+    <article class="stat-card">
+      <div class="stat-heading">
+        <span>EPS Verified Receipts</span>
+        <span class="stat-icon">{{ icon("shield") }}</span>
+      </div>
+      <strong class="stat-value">BDT {{ "{:,}".format(eps_verified_bdt) }}</strong>
+      <p>{{ eps_verified_count }} paid · {{ eps_pending_count }} pending · {{ eps_failed_count }} failed</p>
+    </article>
+
+    <article class="stat-card">
+      <div class="stat-heading">
+        <span>Creator Wallet Balances</span>
+        <span class="stat-icon">{{ icon("grid") }}</span>
+      </div>
+      <strong class="stat-value">BDT {{ "{:,}".format(total_creator_wallets_bdt) }}</strong>
+      <p>Unwithdrawn balance across creator accounts</p>
+    </article>
+
+    <article class="stat-card">
+      <div class="stat-heading">
+        <span>Withdrawals Settled</span>
+        <span class="stat-icon">{{ icon("check") }}</span>
+      </div>
+      <strong class="stat-value">BDT {{ "{:,}".format(withdrawals_completed_bdt) }}</strong>
+      <p>BDT {{ "{:,}".format(withdrawals_pending_bdt) }} currently pending / in progress</p>
+    </article>
+  </section>
+
+  <!-- Breakdown Grid -->
+  <div class="dashboard-grid" style="margin-bottom: 24px;">
+    <section class="panel">
+      <div class="panel-heading">
+        <div>
+          <h2>Sales by Payment Method</h2>
+          <p>Revenue split across payment channels.</p>
+        </div>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Method</th>
+              <th>Orders</th>
+              <th class="align-right">Total (BDT)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for pm, cnt, total_amt in method_breakdown %}
+              <tr>
+                <td><strong>{{ pm or 'EPS' }}</strong></td>
+                <td>{{ cnt }}</td>
+                <td class="align-right"><strong>BDT {{ "{:,}".format(total_amt|int) }}</strong></td>
+              </tr>
+            {% else %}
+              <tr>
+                <td colspan="3" class="empty-row">No completed sales recorded yet.</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-heading">
+        <div>
+          <h2>Top Selling Notes &amp; Creators</h2>
+          <p>Highest revenue notes and sellers.</p>
+        </div>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Top Notes</th>
+              <th>Sales</th>
+              <th class="align-right">Revenue</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for title, slug, cnt, rev in top_notes %}
+              <tr>
+                <td><strong>{{ title }}</strong></td>
+                <td>{{ cnt }}</td>
+                <td class="align-right"><strong>BDT {{ "{:,}".format(rev|int) }}</strong></td>
+              </tr>
+            {% else %}
+              <tr>
+                <td colspan="3" class="empty-row">No note sales yet.</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if top_creators %}
+        <div class="table-scroll" style="margin-top: 16px;">
+          <table>
+            <thead>
+              <tr>
+                <th>Top Creators</th>
+                <th>Sales</th>
+                <th class="align-right">Revenue</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for name, email, cnt, rev in top_creators %}
+                <tr>
+                  <td>
+                    <strong>{{ name }}</strong>
+                    <small style="display: block; color: var(--text-muted);">{{ email }}</small>
+                  </td>
+                  <td>{{ cnt }}</td>
+                  <td class="align-right"><strong>BDT {{ "{:,}".format(rev|int) }}</strong></td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% endif %}
+    </section>
+  </div>
+
+  <!-- Full Sales & Purchase Ledger -->
+  <section class="panel">
+    <div class="table-toolbar">
+      <h2>
+        All Note Transactions <span class="count-pill">{{ count }}</span>
+      </h2>
+      <form class="search-form" method="get">
+        <select name="method"
+                aria-label="Filter by payment method"
+                onchange="this.form.submit()">
+          <option value="">All methods</option>
+          {% for pm, _cnt, _amt in method_breakdown %}
+            <option value="{{ pm }}"
+                    {% if method_filter == pm %}selected{% endif %}>{{ pm }}</option>
+          {% endfor %}
+        </select>
+        {{ icon("search") }}
+        <input type="search"
+               name="q"
+               value="{{ q }}"
+               maxlength="100"
+               placeholder="Search ref, note, buyer, seller..."
+               aria-label="Search transactions">
+        <button class="button button-secondary button-small" type="submit">Search</button>
+      </form>
+    </div>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Txn Ref</th>
+            <th>Note</th>
+            <th>Buyer</th>
+            <th>Seller</th>
+            <th>Method</th>
+            <th class="align-right">Amount</th>
+            <th>Status</th>
+            <th>Date</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for purchase, note_title, note_slug, buyer_name, buyer_email, seller_name in ledger_rows %}
+            <tr>
+              <td data-label="ID"><code>#{{ purchase.id }}</code></td>
+              <td data-label="Txn Ref"><code>{{ purchase.transaction_ref or '—' }}</code></td>
+              <td data-label="Note"><strong>{{ note_title }}</strong></td>
+              <td data-label="Buyer">
+                <strong>{{ buyer_name }}</strong>
+                <small style="display: block; color: var(--text-muted);">{{ buyer_email }}</small>
+              </td>
+              <td data-label="Seller">{{ seller_name }}</td>
+              <td data-label="Method">
+                <span class="badge badge-neutral">{{ purchase.payment_method or 'EPS' }}</span>
+              </td>
+              <td data-label="Amount" class="align-right">
+                <strong>BDT {{ "{:,}".format(purchase.amount_paid) }}</strong>
+              </td>
+              <td data-label="Status">
+                <span class="badge {{ 'badge-green' if purchase.status == 'completed' else 'badge-amber' }}">
+                  {{ purchase.status }}
+                </span>
+              </td>
+              <td data-label="Date">{{ purchase.created_at.strftime('%Y-%m-%d %H:%M') if purchase.created_at else '—' }}</td>
+            </tr>
+          {% else %}
+            <tr>
+              <td colspan="9" class="empty-row">No transactions match this filter.</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if total_pages > 1 %}
+      <div class="pagination-bar">
+        <span class="muted">Page {{ page }} of {{ total_pages }}</span>
+        <div class="row-actions">
+          {% if page > 1 %}
+            <a class="button button-secondary button-small"
+               href="{{ url_for('admin_transactions') }}?page={{ page - 1 }}{% if method_filter %}&method={{ method_filter|urlencode }}{% endif %}{% if q %}&q={{ q|urlencode }}{% endif %}">Previous</a>
+          {% endif %}
+          {% if page < total_pages %}
+            <a class="button button-secondary button-small"
+               href="{{ url_for('admin_transactions') }}?page={{ page + 1 }}{% if method_filter %}&method={{ method_filter|urlencode }}{% endif %}{% if q %}&q={{ q|urlencode }}{% endif %}">Next</a>
+          {% endif %}
+        </div>
+      </div>
+    {% endif %}
+  </section>
+{% endblock %}

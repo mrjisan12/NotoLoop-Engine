@@ -69,6 +69,19 @@ async def get_optional_student(
 OptionalStudent = Annotated[User | None, Depends(get_optional_student)]
 
 
+async def get_optional_student_strict(
+    db: DBSession,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+) -> User | None:
+    """Return None for guests (no token), or validate and raise 401 if an expired/invalid token is sent."""
+    if credentials is None:
+        return None
+    return await get_current_student(db, credentials)
+
+
+OptionalStudentStrict = Annotated[User | None, Depends(get_optional_student_strict)]
+
+
 async def get_current_staff(
     db: DBSession,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],

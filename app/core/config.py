@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     ADMIN_SESSION_SECRET: SecretStr = Field(min_length=32)
     API_TOKEN: SecretStr = Field(default=SecretStr("1234"), min_length=1)
     CORS_ORIGINS: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=30, ge=1, le=1440)
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=120, ge=1, le=1440)
     REFRESH_TOKEN_EXPIRE_DAYS: int = Field(default=7, ge=1, le=90)
     OTP_EXPIRE_MINUTES: int = Field(default=10, ge=1, le=60)
     OTP_RESEND_COOLDOWN_SECONDS: int = Field(default=45, ge=5, le=300)

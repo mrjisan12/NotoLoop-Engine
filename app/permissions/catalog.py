@@ -22,6 +22,9 @@ RESOURCE_MODULES = {
     "subjects": "Subjects",
     "document_types": "Document Types",
     "referral_codes": "Referral Codes",
+    "promo_popups": "Promo Popups",
+    "suggestions": "Suggestions Box",
+    "transactions": "Transaction Summary",
 }
 
 

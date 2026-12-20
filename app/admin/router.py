@@ -7,15 +7,18 @@ from app.admin.routes import (
     dashboard,
     notes,
     permissions,
+    promo_popups,
     reviews,
     roles,
     setup,
     stores,
+    suggestions,
+    transactions,
     users,
     withdrawals,
 )
 
 router = APIRouter(prefix="/admin", include_in_schema=False, dependencies=[Depends(verify_csrf)])
 
-for feature in (auth, dashboard, users, roles, permissions, notes, stores, reviews, withdrawals, analytics, setup):
+for feature in (auth, dashboard, users, roles, permissions, notes, stores, reviews, withdrawals, analytics, promo_popups, suggestions, transactions, setup):
     router.include_router(feature.router)

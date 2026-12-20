@@ -64,6 +64,8 @@ def create_application(
             "resource_thumbnail",
             "resource_preview",
             "withdrawal_proof",
+            "promo_popup",
+            "blog_cover",
         ):
             directory = app.state.file_storage.root / folder
             directory.mkdir(parents=True, exist_ok=True)

@@ -31,6 +31,7 @@ from app.models import (
 from app.permissions.policies import is_enabled, is_student
 from app.repositories.users import get_user, user_query
 from app.schemas.auth import (
+    ChangePasswordInput,
     ProfileRead,
     ResetPasswordInput,
     SignupInput,
@@ -506,6 +507,29 @@ async def reset_student_password(db: AsyncSession, payload: ResetPasswordInput) 
         row.revoked_at = now
 
     await db.commit()
+
+
+async def change_student_password(
+    db: AsyncSession, user: User, payload: ChangePasswordInput
+) -> tuple[User, str, str]:
+    if not await verify_password(payload.current_password, user.password):
+        raise HTTPException(400, "Current password is incorrect.")
+
+    now = datetime.now(UTC)
+    user.password = await hash_password(payload.new_password)
+
+    active_tokens = (
+        await db.scalars(
+            select(RefreshToken).where(
+                RefreshToken.user_id == user.id, RefreshToken.revoked_at.is_(None)
+            )
+        )
+    ).all()
+    for row in active_tokens:
+        row.revoked_at = now
+
+    access_token, raw_refresh = await _issue_token_pair(db, user)
+    return await get_user(db, user.id), access_token, raw_refresh
 
 
 def public_profile(user: User, storage: FileStorage | None = None) -> ProfileRead | None:

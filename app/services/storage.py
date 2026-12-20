@@ -77,6 +77,8 @@ class LocalStorage:
             "resource_thumbnail",
             "resource_preview",
             "withdrawal_proof",
+            "promo_popup",
+            "blog_cover",
         }
         if not key or key.split("/", 1)[0] not in allowed_folders:
             return None

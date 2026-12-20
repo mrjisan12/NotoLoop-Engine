@@ -7,6 +7,7 @@ from app.core.config import settings
 from app.core.responses import response
 from app.core.security import auth_rate_limiter
 from app.schemas.auth import (
+    ChangePasswordInput,
     ForgotPasswordInput,
     LoginInput,
     LoginRead,
@@ -23,6 +24,7 @@ from app.schemas.auth import (
 from app.schemas.my_resources import AdminLoginInput, AdminLoginRead
 from app.schemas.response import ApiResponse
 from app.services.auth import (
+    change_student_password,
     login_student,
     logout_student,
     public_user,
@@ -251,6 +253,34 @@ async def logout(
     return res
 
 
+@router.post("/change-password", response_model=ApiResponse[LoginRead])
+async def change_password(
+    payload: ChangePasswordInput,
+    request: Request,
+    user: CurrentStudent,
+    db: DBSession,
+    storage: ApiStorage,
+) -> JSONResponse:
+    """Verify current password, update to new password, and refresh active session tokens."""
+    auth_rate_limiter.check(request, "change-password")
+    updated_user, access_token, raw_refresh = await change_student_password(db, user, payload)
+    res = response(
+        True,
+        "Password updated successfully.",
+        200,
+        LoginRead(
+            access_token=access_token,
+            refresh_token=raw_refresh,
+            expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+            refresh_expires_in=settings.REFRESH_TOKEN_EXPIRE_DAYS * 86400,
+            user=public_user(updated_user, storage),
+        ),
+        headers={"Cache-Control": "no-store"},
+    )
+    _set_refresh_cookie(res, raw_refresh)
+    return res
+
+
 @router.post("/forgot-password", response_model=ApiResponse[None])
 async def forgot_password(
     payload: ForgotPasswordInput,
@@ -282,6 +312,34 @@ async def reset_password(
         headers={"Cache-Control": "no-store"},
     )
     _clear_refresh_cookie(res)
+    return res
+
+
+@router.post("/change-password", response_model=ApiResponse[LoginRead])
+async def change_password(
+    payload: ChangePasswordInput,
+    request: Request,
+    user: CurrentStudent,
+    db: DBSession,
+    storage: ApiStorage,
+) -> JSONResponse:
+    """Verify current password, update to new password, and refresh active session tokens."""
+    auth_rate_limiter.check(request, "change-password")
+    updated_user, access_token, raw_refresh = await change_student_password(db, user, payload)
+    res = response(
+        True,
+        "Password updated successfully.",
+        200,
+        LoginRead(
+            access_token=access_token,
+            refresh_token=raw_refresh,
+            expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+            refresh_expires_in=settings.REFRESH_TOKEN_EXPIRE_DAYS * 86400,
+            user=public_user(updated_user, storage),
+        ),
+        headers={"Cache-Control": "no-store"},
+    )
+    _set_refresh_cookie(res, raw_refresh)
     return res
 
 

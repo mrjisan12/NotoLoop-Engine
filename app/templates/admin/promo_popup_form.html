@@ -1,0 +1,77 @@
+{% extends "admin/base.html" %}
+{% from 'components/forms.html' import csrf, field, error_summary with context %}
+{% block content %}
+  <a class="back-link" href="{{ url_for('admin_promo_popups') }}">← Back to promo popups</a>
+  <div class="page-heading">
+    <div>
+      <span class="eyebrow">MARKETING &amp; PROMOTIONS</span>
+      <h1>
+        {{ title|capitalize }}<span class="heading-dot">.</span>
+      </h1>
+      <p>The newest active promo popup is displayed once per browser session on the landing page.</p>
+    </div>
+  </div>
+  <form method="post"
+        enctype="multipart/form-data"
+        class="panel form-panel"
+        action="{{ url_for('admin_promo_popups_edit_submit', record_id=target.id) if target else url_for('admin_promo_popups_create_submit') }}">
+    {{ csrf() }}
+    {{ error_summary() }}
+    <div class="form-grid">
+      {{ field('title', 'Title', required=true, maxlength=200, placeholder='e.g. Free Registration Offer') }}
+      {{ field('link', 'Target Link (optional)', maxlength=500, placeholder='e.g. /signup or https://notoloop.com/resources') }}
+      <div class="field full-width">
+        <label for="image">
+          Popup Image {% if not target %}<span class="required">*</span>{% endif %}
+        </label>
+        <div class="profile-photo-field filament-upload" data-paste-upload>
+          <div class="profile-photo-preview">
+            <img data-photo-preview
+                 {% if image_url %}src="{{ image_url }}"{% else %}hidden{% endif %}
+                 alt="Promo popup preview"
+                 width="110"
+                 height="130"
+                 style="object-fit: cover;">
+            <span data-photo-placeholder
+                  {% if image_url %}hidden{% endif %}>{{ icon("grid") }}</span>
+          </div>
+          <div class="profile-photo-control">
+            <div class="paste-dropzone" tabindex="0" data-paste-dropzone>
+              <div class="paste-dropzone-header">
+                <p class="paste-dropzone-title">
+                  <strong>Drag &amp; drop, select a file</strong>, or paste image (<kbd>Ctrl+V</kbd>)
+                </p>
+                <button type="button"
+                        class="button button-secondary button-small"
+                        data-paste-clipboard-btn>Paste Image</button>
+              </div>
+              <input id="image"
+                     type="file"
+                     name="image"
+                     accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                     data-photo-upload
+                     aria-describedby="image_help">
+            </div>
+            <small id="image_help" data-paste-status>
+              Supports JPG, PNG, or WebP up to {{ image_max_mb }} MB.{% if target %} Leave empty to keep current image.{% endif %}
+            </small>
+            {% if errors.get("image") %}<small class="field-error">{{ errors['image'] }}</small>{% endif %}
+          </div>
+        </div>
+      </div>
+      <div class="field checkbox-field full-width">
+        <label class="checkbox-label">
+          <input type="checkbox"
+                 name="is_active"
+                 value="1"
+                 {% if values.get('is_active') %}checked{% endif %}>
+          <span>Active (visible on landing page)</span>
+        </label>
+      </div>
+    </div>
+    <div class="form-actions">
+      <button class="button button-primary" type="submit">{{ "Save changes" if target else "Create promo popup" }}</button>
+      <a class="button button-secondary" href="{{ url_for('admin_promo_popups') }}">Cancel</a>
+    </div>
+  </form>
+{% endblock %}

@@ -1,0 +1,115 @@
+{% extends "admin/base.html" %}
+{% from 'components/forms.html' import csrf with context %}
+{% block content %}
+  <div class="page-heading">
+    <div>
+      <span class="eyebrow">USER FEEDBACK</span>
+      <h1>
+        Suggestions Box<span class="heading-dot">.</span>
+      </h1>
+      <p>Feedback and feature suggestions submitted by students and visitors from the website suggestion box.</p>
+    </div>
+  </div>
+  <section class="panel">
+    <div class="table-toolbar">
+      <h2>
+        All suggestions <span class="count-pill">{{ count }}</span>
+      </h2>
+      <form class="search-form" method="get">
+        <select name="rating"
+                aria-label="Filter by rating"
+                onchange="this.form.submit()">
+          <option value="">All ratings</option>
+          {% for stars, label in [(5, '5 ★ Very Satisfied'), (4, '4 ★ Satisfied'), (3, '3 ★ Neutral'), (2, '2 ★ Unsatisfied'), (1, '1 ★ Very Unsatisfied')] %}
+            <option value="{{ stars }}"
+                    {% if rating_filter == stars %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        {{ icon("search") }}
+        <input type="search"
+               name="q"
+               value="{{ q }}"
+               maxlength="100"
+               placeholder="Search by user, email, or text"
+               aria-label="Search suggestions">
+        <button class="button button-secondary button-small" type="submit">Search</button>
+      </form>
+    </div>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Submitted By</th>
+            <th>Rating</th>
+            <th>Suggestion</th>
+            <th>Date</th>
+            <th class="actions-col">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in rows %}
+            <tr>
+              <td data-label="ID"><code>#{{ row.id }}</code></td>
+              <td data-label="Submitted By">
+                {% if row.user_name or row.user_email %}
+                  <div>
+                    <strong>{{ row.user_name or 'User' }}</strong>
+                    {% if row.user_email %}
+                      <small style="display: block; color: var(--text-muted);">{{ row.user_email }}</small>
+                    {% endif %}
+                  </div>
+                {% else %}
+                  <div>
+                    <span class="badge badge-neutral">Unknown user</span>
+                    <small style="display: block; color: var(--text-muted);">Guest submission</small>
+                  </div>
+                {% endif %}
+              </td>
+              <td data-label="Rating">
+                <span class="badge {{ 'badge-success' if row.rating >= 4 else ('badge-amber' if row.rating == 3 else 'badge-danger') }}">
+                  {{ row.rating }} / 5 ★
+                </span>
+              </td>
+              <td data-label="Suggestion" style="max-width: 420px; white-space: pre-wrap; word-break: break-word;">
+                {{ row.description }}
+              </td>
+              <td data-label="Date">{{ row.created_at.strftime('%Y-%m-%d %H:%M') if row.created_at else '—' }}</td>
+              <td class="actions-col">
+                <div class="row-actions">
+                  {% if can(admin_user, "suggestions:delete") %}
+                    <form method="post"
+                          action="{{ url_for('admin_suggestions_delete', record_id=row.id) }}"
+                          data-confirm="Delete suggestion #{{ row.id }}? This cannot be undone.">
+                      {{ csrf() }}
+                      <button class="button button-danger button-small" type="submit">Delete</button>
+                    </form>
+                  {% endif %}
+                </div>
+              </td>
+            </tr>
+          {% else %}
+            <tr>
+              <td colspan="6" class="empty-row">No suggestions submitted yet.</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if total_pages > 1 %}
+      <div class="pagination-bar">
+        <span class="muted">Page {{ page }} of {{ total_pages }}</span>
+        <div class="row-actions">
+          {% if page > 1 %}
+            <a class="button button-secondary button-small"
+               href="{{ url_for('admin_suggestions') }}?page={{ page - 1 }}{% if rating_filter %}&rating={{ rating_filter }}{% endif %}{% if q %}&q={{ q|urlencode }}{% endif %}">Previous</a>
+          {% endif %}
+          {% if page < total_pages %}
+            <a class="button button-secondary button-small"
+               href="{{ url_for('admin_suggestions') }}?page={{ page + 1 }}{% if rating_filter %}&rating={{ rating_filter }}{% endif %}{% if q %}&q={{ q|urlencode }}{% endif %}">Next</a>
+          {% endif %}
+        </div>
+      </div>
+    {% endif %}
+  </section>
+{% endblock %}

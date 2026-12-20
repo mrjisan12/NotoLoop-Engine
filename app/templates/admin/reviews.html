@@ -5,22 +5,30 @@
     <div>
       <span class="eyebrow">COMMUNITY TRUST</span>
       <h1>
-        Reviews<span class="heading-dot">.</span>
+        {{ "Note Reviews" if review_kind == "note" else "Store Reviews" }}<span class="heading-dot">.</span>
       </h1>
-      <p>Moderate note and storefront reviews submitted by students.</p>
+      <p>
+        {{ "Moderate reviews submitted by students on individual study notes." if review_kind == "note" else "Moderate compliments and storefront reviews submitted for creator stores." }}
+      </p>
+    </div>
+    <div class="row-actions">
+      <a class="button button-small {{ 'button-primary' if review_kind == 'store' else 'button-secondary' }}"
+         href="{{ url_for('admin_store_reviews') }}">Store Reviews</a>
+      <a class="button button-small {{ 'button-primary' if review_kind == 'note' else 'button-secondary' }}"
+         href="{{ url_for('admin_note_reviews') }}">Note Reviews</a>
     </div>
   </div>
   <section class="panel">
     <div class="table-toolbar">
       <h2>
-        Recent reviews <span class="count-pill">{{ count }}</span>
+        {{ "Note reviews" if review_kind == "note" else "Store reviews" }} <span class="count-pill">{{ count }}</span>
       </h2>
       <form class="search-form" method="get">
         {{ icon("search") }}
         <input type="search"
                name="q"
                value="{{ q }}"
-               placeholder="Search reviewer, comment, or note"
+               placeholder="{{ 'Search reviewer, comment, or note' if review_kind == 'note' else 'Search reviewer or comment' }}"
                aria-label="Search reviews"
                maxlength="100">
         <button class="button button-secondary button-small">Search</button>
@@ -32,7 +40,7 @@
           <tr>
             <th>ID</th>
             <th>Reviewer</th>
-            <th>Target</th>
+            <th>{{ "Note" if review_kind == "note" else "Store" }}</th>
             <th>Rating &amp; Comment</th>
             <th>Status</th>
             <th class="align-right">Actions</th>
@@ -40,18 +48,50 @@
         </thead>
         <tbody>
           {% for rev in reviews %}
+            {% set reviewer_photo = storage.url(rev.reviewer.profile.profile_photo) if rev.reviewer and rev.reviewer.profile and rev.reviewer.profile.profile_photo else None %}
             <tr>
               <td class="text-muted nowrap"><code>#{{ rev.id }}</code></td>
               <td>
-                <strong>{{ rev.reviewer_name }}</strong>
-                <small>{{ rev.reviewer_institution or "Student" }}</small>
+                <div class="person">
+                  <span class="avatar">
+                    {% if reviewer_photo %}
+                      <img src="{{ reviewer_photo }}" alt="{{ rev.reviewer_name }}" loading="lazy">
+                    {% else %}
+                      {{ rev.reviewer_name[:1]|upper }}
+                    {% endif %}
+                  </span>
+                  <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                    <strong>{{ rev.reviewer_name }}</strong>
+                    <span class="badge badge-neutral"
+                          style="background: #eef6ff; color: #003366; border: 1px solid #bfdbfe; font-weight: 700;">
+                      {{ rev.reviewer_institution or "Student" }}
+                    </span>
+                  </div>
+                </div>
               </td>
               <td>
-                <small>{{ rev.resource_title or "Storefront review" }}</small>
+                {% if review_kind == "note" %}
+                  <strong style="display: block;">{{ rev.resource_title or (rev.resource.title if rev.resource else "Note") }}</strong>
+                  {% if rev.store_owner and rev.store_owner.profile and rev.store_owner.profile.store_name %}
+                    <small style="color: var(--text-muted);">{{ rev.store_owner.profile.store_name }}</small>
+                  {% endif %}
+                {% else %}
+                  {% if rev.store_owner and rev.store_owner.profile and rev.store_owner.profile.store_name %}
+                    <strong style="display: block;">{{ rev.store_owner.profile.store_name }}</strong>
+                    <small style="color: var(--text-muted);">@{{ rev.store_owner.profile.store_slug or rev.store_owner.username }}</small>
+                  {% else %}
+                    <small>Storefront review</small>
+                  {% endif %}
+                {% endif %}
               </td>
-              <td>
-                <strong>{{ rev.rating }} / 5</strong>
-                <small>{{ rev.comment[:120] }}</small>
+              <td style="max-width: 380px;">
+                <div style="display: flex; align-items: center; gap: 10px;">
+                  <span class="badge {{ 'badge-green' if rev.rating >= 4 else 'badge-amber' }}"
+                        style="flex-shrink: 0;">
+                    {{ rev.rating }} / 5 ★
+                  </span>
+                  <span style="font-size: 13px; color: var(--text-primary); line-height: 1.4; word-break: break-word;">{{ rev.comment }}</span>
+                </div>
               </td>
               <td>
                 <span class="badge {{ 'badge-green' if rev.is_active else 'badge-neutral' }}">
@@ -80,8 +120,8 @@
               <td colspan="6">
                 <div class="empty-state">
                   {{ icon("activity") }}
-                  <h3>No reviews found</h3>
-                  <p>Student note and store reviews will appear here.</p>
+                  <h3>No {{ "note" if review_kind == "note" else "store" }} reviews found</h3>
+                  <p>Student {{ "note" if review_kind == "note" else "storefront" }} reviews will appear here.</p>
                 </div>
               </td>
             </tr>

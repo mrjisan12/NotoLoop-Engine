@@ -2,7 +2,15 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, select
 
-from app.models import Permission, Role, User, UserStatus, user_roles
+from app.models import (
+    Permission,
+    ResourcePurchase,
+    Role,
+    Suggestion,
+    User,
+    UserStatus,
+    user_roles,
+)
 from app.permissions.policies import can_admin
 from app.repositories.users import user_query
 
@@ -18,6 +26,28 @@ async def dashboard_data(db, actor):
             .select_from(User)
             .where(User.is_active.is_(True), User.status == UserStatus.ACTIVE)
         )
+        total_sales_row = (
+            await db.execute(
+                select(
+                    func.coalesce(func.sum(ResourcePurchase.amount_paid), 0),
+                    func.count(ResourcePurchase.id),
+                ).where(ResourcePurchase.status == "completed")
+            )
+        ).one()
+        total_sales_bdt = int(total_sales_row[0] or 0)
+        total_sales_count = int(total_sales_row[1] or 0)
+
+        suggestion_row = (
+            await db.execute(
+                select(
+                    func.coalesce(func.avg(Suggestion.rating), 0.0),
+                    func.count(Suggestion.id),
+                )
+            )
+        ).one()
+        avg_suggestion_rating = round(float(suggestion_row[0] or 0.0), 1)
+        suggestion_count = int(suggestion_row[1] or 0)
+
         cards.extend(
             [
                 {
@@ -31,6 +61,18 @@ async def dashboard_data(db, actor):
                     "value": active,
                     "detail": "Ready to access NotoLoop",
                     "icon": "activity",
+                },
+                {
+                    "label": "Total Sales",
+                    "value": f"BDT {total_sales_bdt:,}",
+                    "detail": f"From {total_sales_count} completed note sales",
+                    "icon": "activity",
+                },
+                {
+                    "label": "Avg Suggestion Rating",
+                    "value": f"{avg_suggestion_rating:.1f} / 5 ★",
+                    "detail": f"From {suggestion_count} suggestion box ratings",
+                    "icon": "shield",
                 },
             ]
         )

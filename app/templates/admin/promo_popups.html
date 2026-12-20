@@ -1,0 +1,125 @@
+{% extends "admin/base.html" %}
+{% from 'components/forms.html' import csrf with context %}
+{% block content %}
+  <div class="page-heading">
+    <div>
+      <span class="eyebrow">MARKETING &amp; PROMOTIONS</span>
+      <h1>
+        Promo Popups<span class="heading-dot">.</span>
+      </h1>
+      <p>Manage promotional popup banners shown once per session on the landing page.</p>
+    </div>
+    {% if can(admin_user, "promo_popups:create") %}
+      <a class="button button-primary"
+         href="{{ url_for('admin_promo_popups_create') }}">{{ icon("plus") }} Create promo popup</a>
+    {% endif %}
+  </div>
+  <section class="panel">
+    <div class="table-toolbar">
+      <h2>
+        All promo popups <span class="count-pill">{{ count }}</span>
+      </h2>
+      <form class="search-form" method="get">
+        {{ icon("search") }}
+        <input type="search"
+               name="q"
+               value="{{ q }}"
+               maxlength="100"
+               placeholder="Search by title or link"
+               aria-label="Search promo popups">
+        <button class="button button-secondary button-small" type="submit">Search</button>
+      </form>
+    </div>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Banner</th>
+            <th>Title</th>
+            <th>Target Link</th>
+            <th>Status</th>
+            <th>Updated</th>
+            <th class="actions-col">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in rows %}
+            <tr>
+              <td data-label="ID">{{ row.id }}</td>
+              <td data-label="Banner">
+                {% if image_urls.get(row.id) %}
+                  <img src="{{ image_urls[row.id] }}"
+                       alt="{{ row.title }}"
+                       width="48"
+                       height="56"
+                       style="object-fit: cover; border-radius: 8px; border: 1px solid var(--border);">
+                {% else %}
+                  <span class="muted">No image</span>
+                {% endif %}
+              </td>
+              <td data-label="Title">
+                <strong>{{ row.title }}</strong>
+              </td>
+              <td data-label="Target Link">
+                {% if row.link %}
+                  <code>{{ row.link }}</code>
+                {% else %}
+                  <span class="muted">None (image only)</span>
+                {% endif %}
+              </td>
+              <td data-label="Status">
+                <span class="badge {{ 'badge-success' if row.is_active else 'badge-muted' }}">
+                  {{ "Active" if row.is_active else "Inactive" }}
+                </span>
+              </td>
+              <td data-label="Updated">{{ row.updated_at.strftime('%Y-%m-%d') if row.updated_at else '—' }}</td>
+              <td class="actions-col">
+                <div class="row-actions">
+                  {% if can(admin_user, "promo_popups:update") %}
+                    <form method="post"
+                          action="{{ url_for('admin_promo_popups_toggle', record_id=row.id) }}">
+                      {{ csrf() }}
+                      <button class="button button-secondary button-small" type="submit">
+                        {{ "Pause" if row.is_active else "Activate" }}
+                      </button>
+                    </form>
+                    <a class="button button-secondary button-small"
+                       href="{{ url_for('admin_promo_popups_edit', record_id=row.id) }}">Edit</a>
+                  {% endif %}
+                  {% if can(admin_user, "promo_popups:delete") %}
+                    <form method="post"
+                          action="{{ url_for('admin_promo_popups_delete', record_id=row.id) }}"
+                          data-confirm="Delete promo popup '{{ row.title }}'? This cannot be undone.">
+                      {{ csrf() }}
+                      <button class="button button-danger button-small" type="submit">Delete</button>
+                    </form>
+                  {% endif %}
+                </div>
+              </td>
+            </tr>
+          {% else %}
+            <tr>
+              <td colspan="7" class="empty-row">No promo popups created yet.</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if total_pages > 1 %}
+      <div class="pagination-bar">
+        <span class="muted">Page {{ page }} of {{ total_pages }}</span>
+        <div class="row-actions">
+          {% if page > 1 %}
+            <a class="button button-secondary button-small"
+               href="{{ url_for('admin_promo_popups') }}?page={{ page - 1 }}{% if q %}&q={{ q|urlencode }}{% endif %}">Previous</a>
+          {% endif %}
+          {% if page < total_pages %}
+            <a class="button button-secondary button-small"
+               href="{{ url_for('admin_promo_popups') }}?page={{ page + 1 }}{% if q %}&q={{ q|urlencode }}{% endif %}">Next</a>
+          {% endif %}
+        </div>
+      </div>
+    {% endif %}
+  </section>
+{% endblock %}

@@ -2,24 +2,29 @@ from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import selectinload
 
-from app.admin.dependencies import AdminDB
+from app.admin.dependencies import AdminDB, Storage
 from app.admin.services.common import PAGE_SIZE, commit, find_or_404
 from app.admin.templating import redirect, render
 from app.core.cache import response_cache
-from app.models import StoreResource, StoreReview
+from app.models import StoreResource, StoreReview, User
 from app.permissions.dependencies import require_permission
 
 router = APIRouter(prefix="/reviews", dependencies=[Depends(require_permission("reviews:read"))])
 
 
-@router.get("", name="admin_reviews")
-async def reviews_list(
+async def _render_reviews_page(
     request: Request,
     db: AdminDB,
-    q: str = Query(default="", max_length=100),
-    page: int = Query(default=1, ge=1),
+    storage: Storage,
+    *,
+    kind: str,
+    q: str,
+    page: int,
 ):
-    filters = []
+    is_note = kind == "note"
+    filters = [
+        StoreReview.resource_id.is_not(None) if is_note else StoreReview.resource_id.is_(None)
+    ]
     cleaned_q = q.strip()
     if cleaned_q:
         pattern = f"%{cleaned_q}%"
@@ -39,7 +44,11 @@ async def reviews_list(
 
     stmt = (
         select(StoreReview)
-        .options(selectinload(StoreReview.resource))
+        .options(
+            selectinload(StoreReview.resource),
+            selectinload(StoreReview.reviewer).selectinload(User.profile),
+            selectinload(StoreReview.store_owner).selectinload(User.profile),
+        )
         .where(*filters)
         .order_by(StoreReview.created_at.desc(), StoreReview.id.desc())
         .offset((page - 1) * PAGE_SIZE)
@@ -49,14 +58,49 @@ async def reviews_list(
     return render(
         request,
         "reviews.html",
-        title="Reviews",
-        active_page="reviews",
+        title="Note Reviews" if is_note else "Store Reviews",
+        active_page="note_reviews" if is_note else "store_reviews",
+        review_kind=kind,
         reviews=rows,
+        storage=storage,
         count=count,
         page=page,
         pages=pages,
         q=cleaned_q,
     )
+
+
+@router.get("", name="admin_reviews")
+async def reviews_list(
+    request: Request,
+    db: AdminDB,
+    storage: Storage,
+    q: str = Query(default="", max_length=100),
+    page: int = Query(default=1, ge=1),
+):
+    return await _render_reviews_page(request, db, storage, kind="store", q=q, page=page)
+
+
+@router.get("/stores", name="admin_store_reviews")
+async def store_reviews_list(
+    request: Request,
+    db: AdminDB,
+    storage: Storage,
+    q: str = Query(default="", max_length=100),
+    page: int = Query(default=1, ge=1),
+):
+    return await _render_reviews_page(request, db, storage, kind="store", q=q, page=page)
+
+
+@router.get("/notes", name="admin_note_reviews")
+async def note_reviews_list(
+    request: Request,
+    db: AdminDB,
+    storage: Storage,
+    q: str = Query(default="", max_length=100),
+    page: int = Query(default=1, ge=1),
+):
+    return await _render_reviews_page(request, db, storage, kind="note", q=q, page=page)
 
 
 @router.post(
@@ -89,4 +133,5 @@ async def toggle_review(request: Request, review_id: int, db: AdminDB):
     await commit(db)
     response_cache.invalidate_prefix("resources:", "stores:popular")
     state = "restored" if review.is_active else "hidden"
-    return redirect(request, "admin_reviews", f"Review #{review.id} {state}.")
+    target_route = "admin_note_reviews" if review.resource_id is not None else "admin_store_reviews"
+    return redirect(request, target_route, f"Review #{review.id} {state}.")

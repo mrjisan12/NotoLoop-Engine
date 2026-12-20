@@ -1,11 +1,16 @@
 from fastapi import APIRouter, Query, Request, Response
 from fastapi.responses import JSONResponse
+from sqlalchemy import select
 
+from app.api.auth import OptionalStudent, OptionalStudentStrict
 from app.api.dependencies import ApiStorage, DBSession
 from app.core.cache import build_cache_key, cached_json_response
 from app.core.responses import response
 from app.core.security import auth_rate_limiter
+from app.models import PromoPopup, Suggestion
+from app.schemas.promo import PromoPopupRead
 from app.schemas.response import ApiResponse
+from app.schemas.suggestion import SuggestionCreateInput, SuggestionRead
 from app.schemas.setup import (
     DocumentTypeListData,
     InstitutionListData,
@@ -55,6 +60,44 @@ async def get_document_types(request: Request, db: DBSession) -> Response:
         "academic:document-types",
         "Document types retrieved",
         lambda: list_document_types(db),
+        ttl_seconds=60,
+        max_age=0,
+        stale_while_revalidate=10,
+    )
+
+
+@router.get("/promo-popup", response_model=ApiResponse[PromoPopupRead | None])
+async def get_active_promo_popup(
+    request: Request, db: DBSession, storage: ApiStorage
+) -> Response:
+    """Return the latest active promotional popup banner for the landing page."""
+
+    async def _load() -> PromoPopupRead | None:
+        row = await db.scalar(
+            select(PromoPopup)
+            .where(PromoPopup.is_active.is_(True))
+            .order_by(PromoPopup.updated_at.desc(), PromoPopup.id.desc())
+            .limit(1)
+        )
+        if row is None:
+            return None
+        image_url = storage.url(row.image)
+        if not image_url:
+            return None
+        return PromoPopupRead(
+            id=row.id,
+            title=row.title,
+            link=row.link,
+            image_url=image_url,
+            is_active=row.is_active,
+            updated_at=row.updated_at,
+        )
+
+    return await cached_json_response(
+        request,
+        "promo:active",
+        "Active promo popup retrieved",
+        _load,
         ttl_seconds=60,
         max_age=0,
         stale_while_revalidate=10,
@@ -144,3 +187,45 @@ async def suggest_custom_institution(
     if created:
         return response(True, "Institution submitted for admin review", 201, data)
     return response(True, "Pending institution matched for admin review", 200, data)
+
+
+@router.post(
+    "/suggestions",
+    response_model=ApiResponse[SuggestionRead],
+    status_code=201,
+    responses={
+        429: {"model": ApiResponse[None], "description": "Too many suggestion requests"},
+    },
+)
+async def submit_suggestion(
+    payload: SuggestionCreateInput,
+    request: Request,
+    db: DBSession,
+    user: OptionalStudentStrict,
+) -> JSONResponse:
+    """Submit a suggestion from the frontend suggestion box (captures user info if signed in, NULL if guest)."""
+    auth_rate_limiter.check(request, "suggestions")
+    row = Suggestion(
+        user_id=user.id if user is not None else None,
+        user_name=user.full_name if user is not None else None,
+        user_email=user.email if user is not None else None,
+        rating=payload.rating,
+        description=payload.description,
+    )
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    return response(
+        True,
+        "Thank you for your suggestion!",
+        201,
+        SuggestionRead(
+            id=row.id,
+            user_id=row.user_id,
+            user_name=row.user_name,
+            user_email=row.user_email,
+            rating=row.rating,
+            description=row.description,
+            created_at=row.created_at,
+        ),
+    )

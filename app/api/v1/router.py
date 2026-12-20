@@ -5,6 +5,7 @@ from app.api.v1.endpoints import (
     academic,
     admin_moderation,
     auth,
+    blogs,
     dashboard,
     health,
     my_resources,
@@ -27,3 +28,5 @@ api_router.include_router(resources.router, prefix="/resources", tags=["Public m
 api_router.include_router(my_resources.router, prefix="/my-resources", tags=["Creator uploads & resources"])
 api_router.include_router(admin_moderation.router, prefix="/admin", tags=["Admin moderation"])
 api_router.include_router(payments.router, prefix="/payments", tags=["EPS payment gateway"])
+api_router.include_router(blogs.public_router, prefix="/blogs", tags=["Public academic blog"])
+api_router.include_router(blogs.my_router, prefix="/my-blogs", tags=["Student blog management"])

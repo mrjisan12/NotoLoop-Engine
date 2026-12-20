@@ -202,6 +202,29 @@ class ResetPasswordInput(BaseModel):
         return self
 
 
+class ChangePasswordInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    current_password: str = Field(min_length=1, max_length=72)
+    new_password: str = Field(min_length=8, max_length=72)
+    confirm_password: str = Field(min_length=8, max_length=72)
+
+    @field_validator("new_password", mode="before")
+    @classmethod
+    def check_new_password(cls, value: str) -> str:
+        if not isinstance(value, str):
+            raise ValueError("Password must be a string")
+        return validate_password(value)
+
+    @model_validator(mode="after")
+    def check_passwords(self):
+        if self.new_password != self.confirm_password:
+            raise ValueError("New password and confirm password do not match.")
+        if self.new_password == self.current_password:
+            raise ValueError("New password must be different from your current password.")
+        return self
+
+
 class ProfileChecklistItemRead(BaseModel):
     id: str
     title: str

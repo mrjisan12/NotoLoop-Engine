@@ -30,6 +30,7 @@ router = APIRouter(prefix="/users")
 async def users(
     request: Request,
     db: AdminDB,
+    storage: Storage,
     q: str = Query(default="", max_length=100),
     page: int = Query(default=1, ge=1),
 ):
@@ -40,6 +41,7 @@ async def users(
         title="Users",
         active_page="users",
         users=records,
+        storage=storage,
         count=count,
         q=q,
         page=page,

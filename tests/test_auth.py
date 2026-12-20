@@ -484,3 +484,48 @@ async def test_admin_profile_approval_sends_notification_email(auth_app):
         and "Your NotoLoop Profile Has Been Approved" in m["subject"]
         for m in auth_app.email_sender.sent
     )
+
+
+@pytest.mark.asyncio
+async def test_authenticated_student_can_change_password(auth_app):
+    data = await register_and_verify(auth_app, email="pwchange@example.com", username="pwchange_u")
+    headers = {**API_HEADERS, "Authorization": f"Bearer {data['access_token']}"}
+
+    # Wrong current password -> 400
+    wrong_res = await auth_app.client.post(
+        "/api/v1/auth/change-password",
+        json={
+            "current_password": "Wrong-Password-123",
+            "new_password": "Updated-Password-456",
+            "confirm_password": "Updated-Password-456",
+        },
+        headers=headers,
+    )
+    assert wrong_res.status_code == 400
+
+    # Valid change -> 200 with fresh access_token
+    ok_res = await auth_app.client.post(
+        "/api/v1/auth/change-password",
+        json={
+            "current_password": SIGNUP["password"],
+            "new_password": "Updated-Password-456",
+            "confirm_password": "Updated-Password-456",
+        },
+        headers=headers,
+    )
+    assert ok_res.status_code == 200, ok_res.text
+    new_token = ok_res.json()["data"]["access_token"]
+    assert new_token
+
+    # Fresh token works on /auth/me; old password fails; new password succeeds
+    me_res = await auth_app.client.get(
+        "/api/v1/auth/me",
+        headers={**API_HEADERS, "Authorization": f"Bearer {new_token}"},
+    )
+    assert me_res.status_code == 200
+    assert (await student_login(auth_app, identifier="pwchange@example.com")).status_code == 401
+    assert (
+        await student_login(
+            auth_app, identifier="pwchange@example.com", password="Updated-Password-456"
+        )
+    ).status_code == 200

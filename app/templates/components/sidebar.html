@@ -16,16 +16,42 @@
   <p class="nav-label"><span>WORKSPACE</span><span class="nav-label-line"
       aria-hidden="true"></span></p>
   <nav aria-label="Main navigation">
+    <a class="nav-link {% if active_page == 'dashboard' %}active{% endif %}"
+       href="{{ url_for('admin_dashboard') }}"
+       title="Overview"
+       aria-label="Overview"
+       {% if active_page == 'dashboard' %}aria-current="page"{% endif %}>
+      <span class="nav-icon">{{ icon('grid') }}</span>
+      <span class="nav-link-text">Overview</span>
+    </a>
+    {% set user_mgmt_items = [('users', 'Users', 'admin_users'), ('roles', 'Roles', 'admin_roles'), ('permissions', 'Permissions', 'admin_permissions')] %}
+    {% if can(admin_user, "users:read") or can(admin_user, "roles:read") or can(admin_user, "permissions:read") %}
+      <details class="nav-group"
+               data-current="{{ 'true' if active_page in ['users', 'roles', 'permissions'] else 'false' }}"
+               {% if active_page in ['users', 'roles', 'permissions'] %}open{% endif %}>
+        <summary class="nav-link nav-parent {% if active_page in ['users', 'roles', 'permissions'] %}is-current{% endif %}"
+                 title="User Management"
+                 aria-label="User Management"><span class="nav-icon">{{ icon("users") }}</span><span class="nav-link-text">User Management</span><span class="nav-caret" aria-hidden="true">{{ icon("chevron") }}</span></summary>
+        <div class="nav-children">
+          {% for key, label, route in user_mgmt_items %}
+            {% if can(admin_user, key ~ ":read") %}
+              <a class="nav-link {% if active_page == key %}active{% endif %}"
+                 href="{{ url_for(route) }}"
+                 {% if active_page == key %}aria-current="page"{% endif %}><span class="nav-child-dot" aria-hidden="true"></span><span>{{ label }}</span></a>
+            {% endif %}
+          {% endfor %}
+        </div>
+      </details>
+    {% endif %}
     {% for key, label, route, permission, glyph in [
-      ('dashboard', 'Overview', 'admin_dashboard', none, 'grid'),
-      ('users', 'Users', 'admin_users', 'users:read', 'users'),
-      ('roles', 'Roles', 'admin_roles', 'roles:read', 'shield'),
-      ('permissions', 'Permissions', 'admin_permissions', 'permissions:read', 'key'),
       ('analytics', 'Analytics', 'admin_analytics', 'analytics:read', 'activity'),
       ('notes', 'Notes', 'admin_notes', 'notes:read', 'note'),
       ('stores', 'Stores', 'admin_stores', 'stores:read', 'grid'),
-      ('reviews', 'Reviews', 'admin_reviews', 'reviews:read', 'activity'),
-      ('withdrawals', 'Withdrawals', 'admin_withdrawals', 'withdrawals:read', 'shield')
+      ('withdrawals', 'Withdrawals', 'admin_withdrawals', 'withdrawals:read', 'shield'),
+      ('transactions', 'Transaction Summary', 'admin_transactions', 'transactions:read', 'activity'),
+      ('promo_popups', 'Promo Popups', 'admin_promo_popups', 'promo_popups:read', 'note'),
+      ('suggestions', 'Suggestions Box', 'admin_suggestions', 'suggestions:read', 'activity'),
+      ('referral_codes', 'Referral Codes', 'admin_referral_codes', 'referral_codes:read', 'key')
     ] %}
       {% if not permission or can(admin_user, permission) %}
         <a class="nav-link {% if active_page == key %}active{% endif %}"
@@ -38,12 +64,29 @@
         </a>
       {% endif %}
     {% endfor %}
-    {% set setup_items = [('study_levels', 'Study Levels'), ('institutions', 'Institutions'), ('subjects', 'Subjects'), ('document_types', 'Document Types'), ('referral_codes', 'Referral Codes')] %}
-    {% if can(admin_user, "study_levels:read") or can(admin_user, "institutions:read") or can(admin_user, "subjects:read") or can(admin_user, "document_types:read") or can(admin_user, "referral_codes:read") %}
+    {% if can(admin_user, "reviews:read") %}
       <details class="nav-group"
-               data-current="{{ 'true' if active_page in ['study_levels', 'institutions', 'subjects', 'document_types', 'referral_codes'] else 'false' }}"
-               {% if active_page in ['study_levels', 'institutions', 'subjects', 'document_types', 'referral_codes'] %}open{% endif %}>
-        <summary class="nav-link nav-parent {% if active_page in ['study_levels', 'institutions', 'subjects', 'document_types', 'referral_codes'] %}is-current{% endif %}"
+               data-current="{{ 'true' if active_page in ['store_reviews', 'note_reviews', 'reviews'] else 'false' }}"
+               {% if active_page in ['store_reviews', 'note_reviews', 'reviews'] %}open{% endif %}>
+        <summary class="nav-link nav-parent {% if active_page in ['store_reviews', 'note_reviews', 'reviews'] %}is-current{% endif %}"
+                 title="Reviews"
+                 aria-label="Reviews"><span class="nav-icon">{{ icon("activity") }}</span><span class="nav-link-text">Reviews</span><span class="nav-caret" aria-hidden="true">{{ icon("chevron") }}</span></summary>
+        <div class="nav-children">
+          <a class="nav-link {% if active_page in ['store_reviews', 'reviews'] %}active{% endif %}"
+             href="{{ url_for('admin_store_reviews') }}"
+             {% if active_page in ['store_reviews', 'reviews'] %}aria-current="page"{% endif %}><span class="nav-child-dot" aria-hidden="true"></span><span>Store Reviews</span></a>
+          <a class="nav-link {% if active_page == 'note_reviews' %}active{% endif %}"
+             href="{{ url_for('admin_note_reviews') }}"
+             {% if active_page == 'note_reviews' %}aria-current="page"{% endif %}><span class="nav-child-dot" aria-hidden="true"></span><span>Note Reviews</span></a>
+        </div>
+      </details>
+    {% endif %}
+    {% set setup_items = [('study_levels', 'Study Levels'), ('institutions', 'Institutions'), ('subjects', 'Subjects'), ('document_types', 'Document Types')] %}
+    {% if can(admin_user, "study_levels:read") or can(admin_user, "institutions:read") or can(admin_user, "subjects:read") or can(admin_user, "document_types:read") %}
+      <details class="nav-group"
+               data-current="{{ 'true' if active_page in ['study_levels', 'institutions', 'subjects', 'document_types'] else 'false' }}"
+               {% if active_page in ['study_levels', 'institutions', 'subjects', 'document_types'] %}open{% endif %}>
+        <summary class="nav-link nav-parent {% if active_page in ['study_levels', 'institutions', 'subjects', 'document_types'] %}is-current{% endif %}"
                  title="Setup"
                  aria-label="Setup"><span class="nav-icon">{{ icon("settings") }}</span><span class="nav-link-text">Setup</span><span class="nav-caret" aria-hidden="true">{{ icon("chevron") }}</span></summary>
         <div class="nav-children">
