@@ -348,7 +348,8 @@ def _can_reset_password(user: User) -> bool:
 async def resend_otp_code(
     db: AsyncSession, email: str, purpose: VerificationPurpose, email_sender: EmailSender
 ) -> None:
-    user = await db.scalar(user_query().where(User.email == email))
+    normalized_email = email.strip().lower()
+    user = await db.scalar(user_query().where(func.lower(User.email) == normalized_email))
     if user is None:
         if purpose == VerificationPurpose.RESET_PASSWORD:
             return
