@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from fastapi import HTTPException
+
 from app.models import User
 from app.schemas.auth import ProfileChecklistItemRead, ProfileCompletionRead
 
@@ -117,4 +119,15 @@ def compute_profile_completion(user: User) -> ProfileCompletionRead:
         completed_count=completed_count,
         total_count=len(items),
         items=items,
+    )
+
+
+def require_complete_profile(user: User, action: str = "use this feature") -> None:
+    """Block platform actions until the student reaches 100% profile completion."""
+    completion = compute_profile_completion(user)
+    if user.is_profile_approved or completion.is_complete:
+        return
+    raise HTTPException(
+        403,
+        f"Your profile is {completion.percentage}% complete. Please complete 100% of your profile first to {action}.",
     )

@@ -12,6 +12,9 @@ from app.admin.templating import redirect, render
 from app.core.cache import response_cache
 from app.models import ResourceStatus, StoreResource, User
 from app.permissions.dependencies import require_permission
+from app.repositories.users import get_user
+from app.services.notifications import add_notification
+from app.services.profile_completion import compute_profile_completion
 
 router = APIRouter(prefix="/notes", dependencies=[Depends(require_permission("notes:read"))])
 
@@ -194,15 +197,39 @@ async def decide_note(
     resource = await find_or_404(db, StoreResource, resource_id)
     now = datetime.now(UTC)
     if action == "approve":
+        seller = await get_user(db, resource.seller_id)
+        if seller is None or not (
+            seller.is_profile_approved or compute_profile_completion(seller).is_complete
+        ):
+            msg = "Cannot approve note: the creator has not completed 100% of their profile yet."
+            if return_to == "detail":
+                return redirect(request, "admin_note_detail", msg, resource_id=resource.id)
+            return redirect(request, "admin_notes", msg)
         resource.status = ResourceStatus.PUBLISHED.value
         resource.is_active = True
         resource.rejection_reason = None
+        add_notification(
+            db,
+            user_id=resource.seller_id,
+            kind="note_moderation",
+            title="Note Approved & Published",
+            message=f'Your study note "{resource.title}" has been approved and is now live.',
+            link=f"/resources/{resource.slug}",
+        )
     elif action == "unlist":
         resource.status = ResourceStatus.UNLISTED.value
     elif action == "reject":
         resource.status = ResourceStatus.REJECTED.value
         resource.rejection_reason = (
             reason.strip() or "Does not meet NotoLoop quality guidelines."
+        )
+        add_notification(
+            db,
+            user_id=resource.seller_id,
+            kind="note_moderation",
+            title="Note Needs Revision",
+            message=f'Your note "{resource.title}" was returned: {resource.rejection_reason}',
+            link="/account/my-resources",
         )
     else:
         raise HTTPException(422, "Invalid moderation action")

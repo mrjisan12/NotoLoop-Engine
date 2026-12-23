@@ -9,6 +9,8 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.cache import response_cache
+from app.services.notifications import add_notification
+from app.services.profile_completion import require_complete_profile
 from app.models import (
     DocumentType,
     Institution,
@@ -737,6 +739,7 @@ async def create_resource_review(
     buyer: User,
     storage: FileStorage | None = None,
 ) -> ResourceReviewCreateResponseRead:
+    require_complete_profile(buyer, "leave resource reviews")
     resource = await _fetch_public_resource_by_slug(db, slug)
 
     if resource.seller_id == buyer.id:
@@ -802,6 +805,15 @@ async def create_resource_review(
     resource.reviews_count = reviews_count
     resource.rating_avg = rating_avg
 
+    add_notification(
+        db,
+        user_id=resource.seller_id,
+        actor_user_id=buyer.id,
+        kind="note_review",
+        title="New Resource Review",
+        message=f'{buyer.full_name} rated "{resource.title}" {payload.rating}★.',
+        link=f"/resources/{resource.slug}#reviews",
+    )
     await db.commit()
     await db.refresh(review)
     response_cache.invalidate_prefix("resources:", "stores:popular")

@@ -105,6 +105,22 @@ async def test_store_and_note_review_crud_with_ownership_enforcement(auth_app):
         )
         await db.commit()
 
+    # 0. Incomplete profile (0%) is blocked from posting reviews
+    blocked_rev = await auth_app.client.post(
+        "/api/v1/stores/rev_hub/reviews",
+        json={"rating": 5, "comment": "Should be blocked before 100% profile"},
+        headers=other_headers,
+    )
+    assert blocked_rev.status_code == 403
+
+    async with auth_app.factory() as db:
+        from app.models import User
+
+        for uid in (buyer["user"]["id"], other["user"]["id"]):
+            u = await db.get(User, uid)
+            u.is_profile_approved = True
+        await db.commit()
+
     # 1. Store review CRUD (authenticated non-owner)
     own_store_rev = await auth_app.client.post(
         "/api/v1/stores/rev_hub/reviews",
@@ -177,6 +193,26 @@ async def test_store_and_note_review_crud_with_ownership_enforcement(auth_app):
     )
     assert deleted_note_rev.status_code == 200
     assert deleted_note_rev.json()["data"]["reviews_count"] == 0
+
+    # Seller receives notifications for both store review and note review, and can mark them read
+    notif_res = await auth_app.client.get("/api/v1/users/me/notifications", headers=seller_headers)
+    assert notif_res.status_code == 200
+    notif_data = notif_res.json()["data"]
+    assert notif_data["unread_count"] >= 2
+    kinds = {n["kind"] for n in notif_data["items"]}
+    assert {"store_review", "note_review"}.issubset(kinds)
+    first_id = notif_data["items"][0]["id"]
+    mark_one = await auth_app.client.post(
+        f"/api/v1/users/me/notifications/{first_id}/read", headers=seller_headers
+    )
+    assert mark_one.status_code == 200
+    assert mark_one.json()["data"]["is_read"] is True
+    mark_all = await auth_app.client.post(
+        "/api/v1/users/me/notifications/read-all", headers=seller_headers
+    )
+    assert mark_all.status_code == 200
+    after_notif = await auth_app.client.get("/api/v1/users/me/notifications", headers=seller_headers)
+    assert after_notif.json()["data"]["unread_count"] == 0
 
 
 @pytest.mark.asyncio

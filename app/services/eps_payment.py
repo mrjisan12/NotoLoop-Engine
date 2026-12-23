@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.cache import response_cache
 from app.core.config import settings
 from app.models import PaymentTransaction, ResourcePurchase, ResourceStatus, StoreResource, User
+from app.services.profile_completion import require_complete_profile
 from app.schemas.payments import (
     EpsPaymentInitRead,
     EpsPaymentVerifyRead,
@@ -121,6 +122,7 @@ async def initialize_eps_payment(
     *,
     client_ip: str = "127.0.0.1",
 ) -> EpsPaymentInitRead:
+    require_complete_profile(buyer, "purchase study resources")
     resource = await db.scalar(
         select(StoreResource).where(
             StoreResource.slug == resource_slug,

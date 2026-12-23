@@ -30,6 +30,13 @@ async def test_blog_crud_html_sanitization_ownership_and_public_endpoints(auth_a
     author_headers = {**API_HEADERS, "Authorization": f"Bearer {author['access_token']}"}
     other_headers = {**API_HEADERS, "Authorization": f"Bearer {other['access_token']}"}
 
+    async with auth_app.factory() as db:
+        from app.models import User
+
+        u = await db.get(User, author["user"]["id"])
+        u.is_profile_approved = True
+        await db.commit()
+
     # 1. Create blog post with rich text + XSS attempt + tags + cover image
     create_res = await auth_app.client.post(
         "/api/v1/my-blogs",

@@ -15,6 +15,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.cache import response_cache
 from app.models import BlogPost, User, UserProfile
+from app.services.profile_completion import require_complete_profile
 from app.schemas.blog import (
     BlogAuthorRead,
     BlogListData,
@@ -317,6 +318,7 @@ async def create_my_blog(
     cover_image: UploadFile | None,
     storage: FileStorage,
 ) -> BlogPostRead:
+    require_complete_profile(user, "publish or manage blog articles")
     clean_title = title.strip()
     if len(clean_title) < 4 or len(clean_title) > 220:
         raise HTTPException(422, "Title must be between 4 and 220 characters.")

@@ -3,6 +3,7 @@
 from app.models.blog import BlogPost
 from app.models.chatbot import ChatbotFaq
 from app.models.contact import ContactRequest
+from app.models.notification import Notification
 from app.models.profile import UserProfile
 from app.models.promo import PromoPopup
 from app.models.rbac import Permission, Role, role_permissions
@@ -31,6 +32,7 @@ __all__ = [
     "DocumentType",
     "EmailVerification",
     "Institution",
+    "Notification",
     "Permission",
     "PromoPopup",
     "ReferralCode",

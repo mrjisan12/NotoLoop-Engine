@@ -25,6 +25,8 @@ from app.models import (
     UserStatus,
 )
 from app.repositories.users import user_query
+from app.services.notifications import add_notification
+from app.services.profile_completion import require_complete_profile
 from app.schemas.stores import (
     AllStoresListData,
     PopularStoresListData,
@@ -691,6 +693,7 @@ async def create_store_review(
     reviewer: User,
     storage: FileStorage | None = None,
 ) -> StoreReviewMutationResponseRead:
+    require_complete_profile(reviewer, "leave store reviews")
     seller = await _resolve_public_store_user(db, username)
     if seller.id == reviewer.id:
         raise HTTPException(400, "You cannot review your own store")
@@ -737,6 +740,15 @@ async def create_store_review(
         is_active=True,
     )
     db.add(review)
+    add_notification(
+        db,
+        user_id=seller.id,
+        actor_user_id=reviewer.id,
+        kind="store_review",
+        title="New Store Review",
+        message=f"{reviewer.full_name} left a {payload.rating}★ review on your store.",
+        link=f"/stores/{store_handle}#store-reviews",
+    )
     await db.commit()
     await db.refresh(review)
     response_cache.invalidate_prefix("stores:popular", "resources:")
@@ -828,6 +840,7 @@ async def delete_store_review(
 async def follow_store(
     db: AsyncSession, username: str, follower: User
 ) -> tuple[StoreFollowStateRead, bool]:
+    require_complete_profile(follower, "follow stores")
     seller = await _resolve_public_store_user(db, username)
     assert seller.profile is not None
     if seller.id == follower.id:
@@ -842,6 +855,16 @@ async def follow_store(
     created = False
     if existing is None:
         db.add(StoreFollow(store_owner_id=seller.id, follower_user_id=follower.id))
+        store_handle = seller.profile.store_slug or seller.username
+        add_notification(
+            db,
+            user_id=seller.id,
+            actor_user_id=follower.id,
+            kind="store_follow",
+            title="New Store Follower",
+            message=f"{follower.full_name} started following your store.",
+            link=f"/stores/{store_handle}",
+        )
         await db.commit()
         created = True
 

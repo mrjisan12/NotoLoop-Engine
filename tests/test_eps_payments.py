@@ -51,6 +51,10 @@ async def test_eps_payment_init_verify_unlock_and_history_flow(auth_app, monkeyp
     buyer_headers = {**API_HEADERS, "Authorization": f"Bearer {buyer_auth['access_token']}"}
 
     async with auth_app.factory() as db:
+        from app.models import User
+
+        buyer_user = await db.get(User, buyer_auth["user"]["id"])
+        buyer_user.is_profile_approved = True
         nsu = await db.scalar(select(Institution).where(Institution.slug == "nsu"))
         note = StoreResource(
             seller_id=seller_id,

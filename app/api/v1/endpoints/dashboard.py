@@ -13,6 +13,7 @@ from app.schemas.dashboard import (
     WithdrawalListData,
     WithdrawalRead,
 )
+from app.schemas.notifications import NotificationListData, NotificationRead
 from app.schemas.response import ApiResponse
 from app.services.dashboard import (
     create_withdrawal_request,
@@ -21,6 +22,11 @@ from app.services.dashboard import (
     list_purchased_library,
     list_student_transactions,
     list_withdrawals,
+)
+from app.services.notifications import (
+    list_my_notifications,
+    mark_all_notifications_read,
+    mark_notification_read,
 )
 
 router = APIRouter(
@@ -80,3 +86,32 @@ async def submit_withdrawal(
     """Submit a withdrawal request (requires policy acknowledgment, min BDT 100, and payout setup)."""
     data = await create_withdrawal_request(db, user, payload, storage)
     return response(True, "Withdrawal request submitted", 201, data, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/me/notifications", response_model=ApiResponse[NotificationListData])
+async def get_my_notifications(user: CurrentStudent, db: DBSession) -> JSONResponse:
+    """List the signed-in student's notifications and unread count."""
+    data = await list_my_notifications(db, user)
+    return response(True, "Notifications retrieved", 200, data, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/me/notifications/read-all", response_model=ApiResponse[dict])
+async def read_all_my_notifications(user: CurrentStudent, db: DBSession) -> JSONResponse:
+    """Mark all unread notifications for the signed-in student as read."""
+    updated = await mark_all_notifications_read(db, user)
+    return response(
+        True,
+        "All notifications marked as read",
+        200,
+        {"updated": updated},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.post("/me/notifications/{notification_id}/read", response_model=ApiResponse[NotificationRead])
+async def read_my_notification(
+    notification_id: int, user: CurrentStudent, db: DBSession
+) -> JSONResponse:
+    """Mark a single notification as read."""
+    data = await mark_notification_read(db, user, notification_id)
+    return response(True, "Notification marked as read", 200, data, headers={"Cache-Control": "no-store"})

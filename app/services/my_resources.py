@@ -47,7 +47,7 @@ from app.schemas.my_resources import (
 )
 from app.services.auth import authenticate_credentials
 from app.services.previews import encode_preview_pages, generate_resource_previews
-from app.services.profile_completion import compute_profile_completion
+from app.services.profile_completion import compute_profile_completion, require_complete_profile
 from app.services.resources import (
     _display_level_label,
     _effective_study_level,
@@ -352,6 +352,7 @@ async def create_my_resource(
     upload,
     storage: FileStorage,
 ) -> MyResourceRead:
+    require_complete_profile(creator, "upload or publish study resources")
     resolved_doc_type = await _resolve_fixed_doc_type(db, payload.doc_type)
     institution_id, study_level_id, subject_id = await _resolve_academic_refs(
         db,
